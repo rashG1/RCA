@@ -1,4 +1,4 @@
-# 🚀 Quick Start - RCA Agent Local Testing
+# Quick Start - RCA Agent Local Testing
 
 ## 30-Second Setup
 
@@ -16,7 +16,7 @@ python -m src.main --code ./code --skip-init --interactive
 ## What to Expect
 
 ```
-✅ RCA Agent ready. Paste error descriptions below. Type 'exit' to quit.
+RCA Agent ready. Paste error descriptions below. Type 'exit' to quit.
 
 > NullPointerException on line 42
 [... OpenCode analyzes your code and returns root cause ...]
