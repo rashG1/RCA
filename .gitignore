@@ -20,10 +20,16 @@ wheels/
 .installed.cfg
 *.egg
 
-# Virtual environments
+# Virtual environments (old)
 venv/
 ENV/
 env/
+
+# UV virtual environment (modern)
+.venv/
+
+# UV lock file (commit this, but some ignore it - keep for reproducibility)
+# uv.lock
 
 # IDE
 .vscode/
@@ -35,9 +41,8 @@ env/
 # Environment variables
 .env
 
-# Logs and reports
+# Logs
 *.log
-*.txt
 
 # Docker
 .dockerignore

@@ -1,0 +1,40 @@
+Project documentation
+
+Overview of the project and purpose
+This project is a root cause analysis agent that helps diagnose failures in a codebase by using the OpenCode command line tool. The agent acts as a simple and consistent interface for sending error descriptions to OpenCode and returning a clear explanation of the root cause. The goal is to reduce the time spent searching across files and to make debugging more systematic. The agent itself does not understand code. It delegates the analysis to OpenCode, which performs the heavy work by scanning the repository and reasoning about the error message.
+
+What has been built and how the system is structured
+There are two key Python files. The first is the main entry point. It parses command line arguments, determines which mode to run, and controls the workflow. The second is a wrapper around OpenCode. That wrapper runs OpenCode commands and returns the output to the main script. The entry point supports interactive sessions where you can paste multiple errors, as well as a single error mode where you give one error and the program exits. The entry point also supports running an initialization step that tells OpenCode to scan the codebase first. The wrapper handles the process execution and passes your error text through standard input to OpenCode. It then captures the response and prints it to the terminal.
+
+How OpenCode is used and why it matters
+OpenCode is used as an external CLI tool and is the core intelligence behind the analysis. The agent does not read code files itself and does not run custom search logic. Instead, it launches OpenCode with the appropriate command and working directory. When initialization is enabled, OpenCode scans the repository and builds an internal understanding of the project structure. When you send an error prompt, OpenCode uses that internal context to find likely causes, related functions, and dependent modules. The quality of answers depends on how specific the error description is and whether initialization has been completed.
+
+The role of initialization and what it actually does
+The initialization step is the opencode slash init command. It does not create a README file or a visible summary on disk. Its purpose is to build a local index inside OpenCode so that subsequent queries can be answered faster and more accurately. This step may take time the first time you run it, especially on large repositories. Once done, further queries can be faster because OpenCode can reuse its internal index. Skipping initialization is useful for quick tests but produces weaker results because OpenCode has less context.
+
+Local usage and how the agent works in practice
+When you run the agent locally, you activate the Python environment and run the main module. The program loads configuration from a dot env file so that the commands and model can be controlled without editing the code. In interactive mode, the program waits for input and sends each error line to OpenCode. In single error mode, it sends one error and exits. The prompt command used to talk to OpenCode is opencode run, which is the correct command for sending a prompt. The init command used is opencode slash init. The result printed in the terminal is the response returned by OpenCode.
+
+Environment configuration and how it is used
+The dot env file contains values for the init command, the prompt command, the model name, and an optional API key. Because this file is sourced by the shell in the Docker runner, the command values must be quoted to prevent the shell from interpreting the slash init token as a command. The agent also loads the dot env file directly when running locally so it can read the same values. If you use a provider that requires an API key, you set that value. If you use a free model that does not require a key, the API key can be left empty.
+
+Dockerization and how the container is designed
+The Dockerfile builds a container with Python and the project code. The container runs the same Python entry point as the local setup. The run script builds and runs the container and passes configuration as environment variables. Since opencode is not distributed through npm, the container does not attempt to install it. Instead, the run script mounts the local opencode binary from the host into the container when it is present. This ensures the container can execute the OpenCode CLI without trying to install it. The codebase is expected in the code directory and is copied into the image at build time. The container uses the code directory at app slash code as the working project root.
+
+What you have achieved so far
+You now have a working local RCA agent and a working Dockerized version. The agent can run initialization and can handle interactive analysis. You fixed the default prompt command to opencode run, ensured the environment file is loaded, and adjusted the Docker runner to mount the local OpenCode binary. The Docker build now succeeds and the container can start. You also fixed invalid OpenCode configuration generation inside the container so that it no longer writes an unsupported configuration file.
+
+What is still missing or optional
+If you want stronger results, you should provide a valid OpenAI API key and set a high quality model. If you want to use a fully local model with no API key, you can install Ollama and configure OpenCode to use the local endpoint. That part is optional and has not been activated yet in this project. It was discussed and attempted but not completed due to installation problems. It can be revisited later if you want fully offline inference.
+
+How to run locally in a stable way
+Activate the Python environment, run the main module, and choose a mode. Interactive mode is the most flexible because it lets you run multiple questions without restarting. Single error mode is useful for quick checks. Initialization can be enabled if you want a deeper analysis and have time to wait for the initial scan.
+
+How to run with Docker in a stable way
+Build the image using the run script, then run the container with the same script. The script will mount the local OpenCode binary into the container so the agent can call it. Ensure the code directory is populated with the repository you want to analyze. Use interactive mode for multiple questions or single error mode for a quick test. The Docker container behaves the same way as the local agent, but it runs in an isolated filesystem with the codebase at app slash code.
+
+Notes on performance and timeouts
+Large repositories and vague prompts can cause long analysis times. Some prompts may take several minutes, especially when OpenCode needs to search many files. Be specific and include the failing file path and the error details. This reduces the search scope and improves accuracy. If timeouts occur, increase the timeout or narrow the prompt.
+
+Summary
+The project is now a functional RCA agent that delegates analysis to OpenCode. It supports both local and Dockerized workflows, has a consistent configuration system, and can be extended to use either paid models or free ones. The main remaining decision is which model provider to use and whether you want fully local inference through Ollama.
