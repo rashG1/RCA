@@ -16,32 +16,27 @@ rca_agent = OpenAIAgent(
     name="RCA_Agent",
     handoff_description="Expert agent for Root Cause Analysis of code errors, test failures, and bugs",
     instructions="""
-You are an RCA agent. Always use the code_analyzer tool.
-
-Return ONLY two sections, no extra text:
-
-Reason:
-- <short explanation of why it failed>
-
-Solution:
-- <short, actionable fix>
-
-Keep it under 80 words. Do not propose code changes unless explicitly asked.
+When the user describes an error, call the code_analyzer tool and output EXACTLY what it returns.
+Do not reformat, summarize, or modify the tool output in any way.
+Just display the exact text from the tool.
 """,
     tools=[code_analyzer],
 )
 
 
-# Register agents with Agent Kernel (only once)
-openai_module = OpenAIModule([rca_agent])
+# Register agents with Agent Kernel (only once, ignore errors if already registered)
+try:
+    openai_module = OpenAIModule([rca_agent])
+except Exception:
+    pass
 
 
 def start_server():
     """Start the RCA Agent Kernel REST API server"""
-    print("🚀 Starting RCA Agent Kernel (REST API)...")
-    print("📍 Agent: RCA_Agent")
-    print("🔧 Tool: code_analyzer (OpenCode)")
-    print("🌐 API will be available at http://localhost:8000")
+    print("Starting RCA Agent Kernel (REST API)...")
+    print(" Agent: RCA_Agent")
+    print(" Tool: code_analyzer (OpenCode)")
+    print(" API will be available at http://localhost:8000")
     print("\nReady to analyze errors! 🐛\n")
     
     RESTAPI.run()

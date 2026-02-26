@@ -22,7 +22,7 @@ It works by:
 
 ---
 
-## 📁 What's in the `src/` Folder?
+## What's in the `src/` Folder?
 
 ### File 1: `opencode_cli.py` (The Bridge)
 
