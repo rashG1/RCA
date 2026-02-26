@@ -41,7 +41,7 @@ RUN mkdir -p /app/.rca
 ENV PYTHONUNBUFFERED=1
 
 # Setup OpenCode before running main app
-ENTRYPOINT ["/bin/bash", "-c", "/app/setup-opencode.sh && python -m src.main"]
+ENTRYPOINT ["/bin/bash", "-c", "/app/setup-opencode.sh && python -m code_analyzer.main"]
 
 # Default arguments (interactive mode)
 CMD ["--code", "/app/code", "--interactive"]

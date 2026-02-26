@@ -52,7 +52,7 @@ def code_analyzer(error_description: str, code_path: str = "./code") -> str:
         # Run OpenCode with proper environment - pass error directly as user provided
         env = os.environ.copy()
         result = subprocess.run(
-            [sys.executable, "-m", "src.main", "--code", code_path, "--error", error_description],
+            [sys.executable, "-m", "code_analyzer.main", "--code", code_path, "--error", error_description],
             capture_output=True,
             text=True,
             cwd=str(rca_dir),

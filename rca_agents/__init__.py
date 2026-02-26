@@ -1,5 +1,5 @@
 """
-RCA Agent Package
+RCA Agents Package
 """
 from .rca_agent import rca_agent
 
