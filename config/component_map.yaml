@@ -1,0 +1,78 @@
+# Component ownership map.
+#
+# This file answers the question that decides whether automated RCA is useful or
+# expensive: *a test called this route and it failed — whose logs do I read?*
+#
+# Resolution order, strongest signal first. Each step down lowers the confidence
+# recorded in the report, so a reader can always tell a certain attribution from
+# a guess:
+#
+#   1. `x-service` declared on the operation in the OpenAPI document
+#   2. operation_ids  — exact operationId match
+#   3. routes         — path pattern match ({param} and * and ** all work)
+#   4. tags           — OpenAPI tag overlap
+#   5. keywords       — last resort, fuzzy, explicitly marked as weak
+#
+# Getting `routes` and `log_groups` right for your top ten endpoints is the
+# single highest-return configuration you can do here.
+
+components:
+  - name: imperium-trading
+    description: "Deal capture, splitting and allocation."
+    owner: "Trading Platform"
+    routes:
+      - "/api/v1/deals/**"
+      - "/api/v1/allocations/**"
+    tags: ["deals", "trading", "allocations"]
+    operation_ids: ["splitDeal", "createDeal", "allocateDeal", "getDeal"]
+    log_groups:
+      - "/aws/ecs/imperium-trading"
+      - "/aws/lambda/imperium-deal-splitter"
+    repo_paths:
+      - "services/trading"
+      - "packages/deal-engine"
+    keywords: ["deal", "split", "allocation", "leg", "counterparty", "trade"]
+
+  - name: imperium-settlement
+    description: "Settlement lifecycle and terminal state transitions."
+    owner: "Post-Trade"
+    routes:
+      - "/api/v1/settlements/**"
+      - "/api/v1/deals/*/settlement"
+    tags: ["settlement", "post-trade"]
+    operation_ids: ["getSettlement", "confirmSettlement"]
+    log_groups:
+      - "/aws/ecs/imperium-settlement"
+      - "/aws/lambda/settlement-worker"
+    repo_paths:
+      - "services/settlement"
+    keywords: ["settlement", "settle", "settled", "terminal", "confirmation", "acknowledge"]
+
+  - name: imperium-identity
+    description: "Sessions, authentication and role assignment."
+    owner: "Platform Security"
+    routes:
+      - "/api/v1/auth/**"
+      - "/api/v1/sessions/**"
+      - "/api/v1/users/**"
+    tags: ["auth", "identity", "sessions"]
+    operation_ids: ["login", "refreshSession", "getSession", "logout"]
+    log_groups:
+      - "/aws/ecs/imperium-identity"
+    repo_paths:
+      - "services/identity"
+    keywords: ["session", "token", "login", "auth", "trader", "role", "permission"]
+
+  - name: imperium-admin
+    description: "System state, feature flags and operational controls."
+    owner: "Platform Operations"
+    routes:
+      - "/api/v1/admin/**"
+      - "/api/v1/system/**"
+    tags: ["admin", "system"]
+    operation_ids: ["setSystemState", "getSystemState", "setFeatureFlag"]
+    log_groups:
+      - "/aws/ecs/imperium-admin"
+    repo_paths:
+      - "services/admin"
+    keywords: ["maintenance", "system", "state", "flag", "admin", "toggle"]

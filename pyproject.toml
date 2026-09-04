@@ -5,37 +5,33 @@ build-backend = "hatchling.build"
 [project]
 name = "rca-copilot"
 version = "0.1.0"
-description = "Evidence-driven root cause analysis for E2E test failures"
+description = "Evidence-driven root cause analysis for end-to-end test failures"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
+keywords = ["root-cause-analysis", "playwright", "e2e", "testing", "observability"]
 
-# Core runtime. Everything here is free / open source.
+# Core runtime. Everything here is free and open source.
 dependencies = [
     "pydantic>=2.7",
-    "pydantic-settings>=2.3",
     "PyYAML>=6.0",
     "typer>=0.12",
     "rich>=13.7",
     "httpx>=0.27",
-    "python-dotenv>=1.0",
     "jinja2>=3.1",
     "rank-bm25>=0.2.2",
-    "tenacity>=8.3",
 ]
 
 [project.optional-dependencies]
-# Local embeddings + vector store. ONNX based, no API calls, no GPU required.
+# Local embeddings + vector store. ONNX on CPU, no API calls, no GPU.
 rag = [
     "fastembed>=0.3",
     "lancedb>=0.9",
     "pyarrow>=15",
 ]
-# Tabular error-sheet ingestion (xlsx / ods / parquet).
+# Excel / ODS error sheets. CSV and TSV need nothing extra.
 sheets = [
-    "pandas>=2.2",
     "openpyxl>=3.1",
-    "duckdb>=1.0",
 ]
 # Data source connectors.
 connectors = [
@@ -43,11 +39,11 @@ connectors = [
     "atlassian-python-api>=3.41",
     "mcp>=1.2",
 ]
-# Anthropic API backend (only needed if you use an API key instead of Claude CLI).
+# Anthropic API backend. Not needed for the claude_cli or local backends.
 anthropic = [
     "anthropic>=0.40",
 ]
-# HTTP service + web console.
+# HTTP API and web console.
 server = [
     "fastapi>=0.111",
     "uvicorn[standard]>=0.30",
@@ -55,19 +51,26 @@ server = [
 ]
 dev = [
     "pytest>=8.2",
-    "pytest-asyncio>=0.23",
     "ruff>=0.5",
-    "mypy>=1.10",
 ]
 all = [
-    "rca-copilot[rag,sheets,connectors,anthropic,server]",
+    "fastembed>=0.3", "lancedb>=0.9", "pyarrow>=15",
+    "openpyxl>=3.1",
+    "boto3>=1.34", "atlassian-python-api>=3.41", "mcp>=1.2",
+    "anthropic>=0.40",
+    "fastapi>=0.111", "uvicorn[standard]>=0.30", "python-multipart>=0.0.9",
 ]
 
 [project.scripts]
-rca = "rca.interfaces.cli:app"
+rca = "rca.interfaces.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["rca"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"rca/scaffold_files" = "rca/scaffold_files"
+"rca/report/templates" = "rca/report/templates"
+"rca/interfaces/web" = "rca/interfaces/web"
 
 [tool.ruff]
 line-length = 100
@@ -75,8 +78,7 @@ target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
-ignore = ["E501"]
+ignore = ["E501", "B008"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-asyncio_mode = "auto"

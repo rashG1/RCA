@@ -1,47 +1,77 @@
-FROM python:3.11-slim
+# RCA Copilot.
+#
+# The image deliberately does NOT bundle a model backend. Which backend you use
+# is a deployment decision:
+#
+#   claude_cli     mount your Claude Code credentials and binary (see below).
+#                  This is the path that uses a Claude Pro/Max subscription.
+#   anthropic      pass ANTHROPIC_API_KEY.
+#   openai_compat  point llm.openai_compat.base_url at a model server; on Linux
+#                  a host-local Ollama is reachable at host.docker.internal.
 
-# Set working directory
-WORKDIR /app
+FROM python:3.12-slim AS base
 
-# Install Node.js for OpenCode CLI
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl \
-    && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
-    && apt-get install -y nodejs \
+# ripgrep makes code search roughly an order of magnitude faster than the pure
+# Python fallback. git is needed only if you mount a repository to analyse.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ripgrep git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy requirements first for better caching
-COPY requirements.txt .
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1
 
-# Install Python dependencies
-RUN pip install --no-cache-dir -r requirements.txt
+WORKDIR /app
 
-# Optional: install OpenCode CLI (provide via build-arg) - now redundant since already installed above
-ARG OPENCODE_INSTALL_CMD=""
-RUN if [ -n "$OPENCODE_INSTALL_CMD" ]; then sh -c "$OPENCODE_INSTALL_CMD"; fi
+# Dependency layer first, so source edits do not invalidate the install.
+COPY pyproject.toml README.md ./
+COPY rca ./rca
+RUN pip install --no-cache-dir ".[rag,sheets,connectors,anthropic,server]"
 
-# Copy application code
-COPY src ./src
+# Configuration and reference data are mounted at runtime rather than baked in,
+# so one image serves every project and no client's taxonomy ends up in a layer.
+COPY rca/scaffold_files /app/defaults
 
-# Copy codebase into image (place your code in ./code before build)
-COPY code /app/code
+# Runs as a non-root user; the state directory must be writable.
+RUN useradd --create-home --uid 10001 rca \
+    && mkdir -p /app/.rca /app/reports \
+    && chown -R rca:rca /app
+USER rca
 
-# Create OpenCode config directory
-RUN mkdir -p /root/.config/opencode
+VOLUME ["/app/config", "/app/code", "/app/reports", "/app/.rca"]
+EXPOSE 8000
 
-# Copy setup script and opencode template
-COPY setup-opencode.sh /app/setup-opencode.sh
-RUN chmod +x /app/setup-opencode.sh
+# `rca doctor` is the honest readiness check: it reports which backends and
+# sources are actually reachable rather than just that the process started.
+HEALTHCHECK --interval=60s --timeout=30s --start-period=10s --retries=3 \
+    CMD rca doctor > /dev/null || exit 1
 
+ENTRYPOINT ["rca"]
+CMD ["--help"]
 
-# Create index/cache directory
-RUN mkdir -p /app/.rca
-
-# Set environment variables (can be overridden at runtime)
-ENV PYTHONUNBUFFERED=1
-
-# Setup OpenCode before running main app
-ENTRYPOINT ["/bin/bash", "-c", "/app/setup-opencode.sh && python -m src.main"]
-
-# Default arguments (interactive mode)
-CMD ["--code", "/app/code", "--interactive"]
+# Examples
+# --------
+# Build:
+#   docker build -t rca-copilot .
+#
+# Analyse a run with an Anthropic API key:
+#   docker run --rm \
+#     -e ANTHROPIC_API_KEY \
+#     -v "$PWD/config:/app/config:ro" \
+#     -v "$PWD/code:/app/code:ro" \
+#     -v "$PWD/reports:/app/reports" \
+#     rca-copilot analyze /app/code/results.json --provider anthropic
+#
+# Analyse using a Claude Pro subscription (mount the CLI and its credentials):
+#   docker run --rm \
+#     -v "$HOME/.claude:/home/rca/.claude" \
+#     -v "$(command -v claude):/usr/local/bin/claude:ro" \
+#     -v "$PWD/config:/app/config:ro" \
+#     -v "$PWD/code:/app/code:ro" \
+#     -v "$PWD/reports:/app/reports" \
+#     rca-copilot analyze /app/code/results.json
+#
+# Web console:
+#   docker run --rm -p 8000:8000 \
+#     -v "$PWD/config:/app/config:ro" -v "$PWD/code:/app/code:ro" \
+#     rca-copilot serve --host 0.0.0.0
