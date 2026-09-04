@@ -41,11 +41,21 @@ class SpecConnector(Connector):
     def available(self) -> tuple[bool, str]:
         if not self.settings.enabled:
             return False, "disabled in config"
-        store = SpecIndexer(self.config).store()
-        if not store.exists:
-            return False, "no index yet — run `rca index` (it will also build on first use)"
-        loaded = store.load()
-        return True, loaded.describe()
+
+        indexer = SpecIndexer(self.config)
+        store = indexer.store()
+        if store.exists:
+            return True, store.load().describe()
+
+        # No index yet. That is the normal state on a first run, and it is not a
+        # reason to skip the source: collect() builds the index on demand. What
+        # would make it genuinely unavailable is having no documents to index —
+        # so that, and only that, is what gets reported as unavailable.
+        documents = indexer.discover()
+        if not documents:
+            paths = ", ".join(self.settings.paths) or "(none configured)"
+            return False, f"no specification documents found under {paths}"
+        return True, f"{len(documents)} document(s) found; index builds on first use"
 
     def collect(
         self,

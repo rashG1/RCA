@@ -1,0 +1,15 @@
+# Route → owning service → logs → source. One service is enough to be useful.
+
+components:
+  - name: shop-checkout
+    description: "Cart pricing, validation and order creation."
+    owner: "Commerce"
+    routes:
+      - "/api/cart/**"
+    tags: ["cart", "checkout"]
+    operation_ids: ["checkoutCart", "quoteCart"]
+    log_groups:
+      - "/aws/ecs/shop-checkout"
+    repo_paths:
+      - "."
+    keywords: ["cart", "checkout", "shipping", "pricing", "order", "quantity"]

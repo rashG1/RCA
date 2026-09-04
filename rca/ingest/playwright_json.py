@@ -30,6 +30,11 @@ CORRELATION_PATTERNS = [
 ]
 
 _URL = re.compile(r"https?://[^\s\"'<>)\]]+")
+#: "POST https://…" or "POST /api/cart/checkout" — the verb almost always sits
+#: immediately before the URL in Playwright's own error text.
+_METHOD_BEFORE_URL = re.compile(
+    r"\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(?=https?://|/)", re.IGNORECASE
+)
 _STATUS = re.compile(r"(?i)\b(?:status|status[ _]?code|responded with)\W{0,3}(\d{3})\b")
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -181,16 +186,35 @@ class PlaywrightJSONLoader(FailureLoader):
         return match.group(1) if match else ""
 
     def _api_calls(self, text: str) -> list[ApiCall]:
+        """Reconstruct the HTTP calls named in the error text.
+
+        The method matters as much as the path: it is half the key used to match
+        an operation in the API catalog, and reporting a POST as a GET makes the
+        resolved contract wrong even when the route is right.
+        """
+        from urllib.parse import urlsplit
+
         calls: list[ApiCall] = []
         seen: set[str] = set()
         status_match = _STATUS.search(text)
         status = int(status_match.group(1)) if status_match else None
-        for url in _URL.findall(text)[:5]:
-            url = url.rstrip(".,;)")
+
+        # Map each URL to the verb immediately preceding it, where there is one.
+        methods: dict[int, str] = {
+            match.end(): match.group(1).upper() for match in _METHOD_BEFORE_URL.finditer(text)
+        }
+
+        for match in list(_URL.finditer(text))[:5]:
+            url = match.group(0).rstrip(".,;)")
             if url in seen:
                 continue
             seen.add(url)
-            from urllib.parse import urlsplit
-
-            calls.append(ApiCall(url=url, path=urlsplit(url).path, status=status))
+            calls.append(
+                ApiCall(
+                    method=methods.get(match.start(), "GET"),
+                    url=url,
+                    path=urlsplit(url).path,
+                    status=status,
+                )
+            )
         return calls

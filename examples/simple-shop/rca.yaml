@@ -1,0 +1,72 @@
+# Minimal working configuration.
+#
+# This is roughly the smallest config that does something useful, and it is a
+# good starting point for your own project: four source paths and a model
+# backend. Everything else falls back to a sensible default.
+#
+# Run it with:
+#   rca plan    examples/simple-shop/results.json -c examples/simple-shop/rca.yaml
+#   rca analyze examples/simple-shop/results.json -c examples/simple-shop/rca.yaml
+#
+# Paths are relative to this file's directory.
+
+project:
+  name: "Simple Shop"
+  code_root: "./app"
+  environment: "staging"
+  domain_brief: |
+    A small e-commerce checkout. Carts are priced server-side: goods subtotal,
+    then 20% VAT on goods only, then shipping. Free shipping is a threshold
+    rule on the goods subtotal. Invalid carts must be rejected with 422 before
+    an order is constructed.
+
+llm:
+  # Uses a Claude Pro/Max subscription through the Claude Code CLI.
+  # Switch to `anthropic` if you have an API key, or `openai_compat` for a
+  # local model — the rest of this file does not change.
+  provider: "claude_cli"
+  model: "claude-opus-5"
+
+budget:
+  max_usd: 1.0
+  max_llm_calls: 20
+  max_tool_iterations: 5
+
+triage:
+  taxonomy_file: "../../config/taxonomy.yaml"   # reuse the shipped taxonomy
+  max_clusters: 5
+
+sources:
+  product_specs:
+    enabled: true
+    paths: ["specs"]
+    index_dir: ".rca-index"
+
+  e2e:
+    enabled: true
+    root: "e2e"
+    globs: ["**/*.spec.js"]
+
+  api_catalog:
+    enabled: true
+    openapi: ["openapi.yaml"]
+    component_map: "component_map.yaml"
+
+  codebase:
+    enabled: true
+    root: "app"
+
+  # Not configured for this example — both will report themselves unavailable
+  # and the run continues, recording the gap in the report.
+  cloudwatch:
+    enabled: false
+  confluence:
+    enabled: false
+
+  history:
+    enabled: true
+    db: ".rca-history.db"
+
+report:
+  formats: ["markdown", "html"]
+  out_dir: "reports"
