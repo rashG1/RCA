@@ -1,55 +1,35 @@
 # Python
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
 *.egg-info/
-.installed.cfg
-*.egg
+build/
+dist/
+.eggs/
 
 # Virtual environments
 venv/
+.venv/
 ENV/
 env/
 
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-
-# Environment variables
+# Secrets — .env.example is committed, .env is not
 .env
+.env.local
 
-# Logs and reports
-*.log
-*.txt
+# Runtime state: indexes, caches, history, uploads
+.rca/
+reports/
 
-# Docker
-.dockerignore
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Testing
+# Tooling
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 .coverage
 htmlcov/
 
-# Code directories (don't commit example code)
-code/
+# IDE / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RCA Copilot</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg:#fbfbfa; --panel:#fff; --ink:#1a1a18; --muted:#6b6b66; --line:#e4e4df;
+    --accent:#7a4b2a; --ok:#1f7a4d; --warn:#a06a12; --err:#b3261e; --code:#f4f4f1;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#16161a; --panel:#1e1e23; --ink:#ececea; --muted:#9b9b95;
+            --line:#32323a; --accent:#d4a373; --ok:#4ade80; --warn:#fbbf24;
+            --err:#f87171; --code:#141418; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.6 ui-sans-serif,
+         system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .wrap { max-width:1080px; margin:0 auto; padding:28px 20px 64px; }
+  header { display:flex; justify-content:space-between; align-items:baseline;
+           gap:16px; flex-wrap:wrap; border-bottom:1px solid var(--line);
+           padding-bottom:16px; margin-bottom:24px; }
+  h1 { font-size:22px; margin:0; letter-spacing:-0.01em; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.07em;
+       color:var(--muted); margin:26px 0 10px; font-weight:600; }
+  .sub { color:var(--muted); font-size:13px; }
+  code { font-family:ui-monospace,Menlo,Consolas,monospace; background:var(--code);
+         padding:1px 5px; border-radius:4px; font-size:.88em; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px;
+           padding:18px 20px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:820px) { .grid { grid-template-columns:1fr; } }
+
+  #drop { border:1.5px dashed var(--line); border-radius:10px; padding:34px 20px;
+          text-align:center; cursor:pointer; transition:border-color .15s, background .15s; }
+  #drop:hover, #drop.over { border-color:var(--accent); background:var(--panel); }
+  #drop strong { display:block; margin-bottom:4px; }
+  button { font:inherit; padding:8px 16px; border-radius:8px; cursor:pointer;
+           border:1px solid var(--line); background:var(--panel); color:var(--ink); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+
+  #log { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12.5px;
+         background:var(--code); border:1px solid var(--line); border-radius:10px;
+         padding:12px 14px; height:300px; overflow-y:auto; white-space:pre-wrap;
+         line-height:1.55; }
+  #log .stage { color:var(--muted); display:inline-block; width:78px; }
+  #log .warn { color:var(--warn); } #log .error { color:var(--err); }
+  #log .success { color:var(--ok); }
+
+  .finding { border:1px solid var(--line); border-radius:10px; padding:14px 16px;
+             margin-bottom:10px; background:var(--panel); }
+  .finding h3 { margin:0 0 6px; font-size:15.5px; }
+  .tags { display:flex; gap:6px; flex-wrap:wrap; }
+  .tag { font-size:11.5px; padding:2px 9px; border-radius:999px;
+         border:1px solid var(--line); color:var(--muted); }
+  .tag.confirmed { color:var(--ok); border-color:var(--ok); }
+  .tag.likely { color:var(--accent); border-color:var(--accent); }
+  .tag.possible, .tag.speculative { color:var(--warn); border-color:var(--warn); }
+
+  .health { display:flex; flex-direction:column; gap:5px; font-size:13.5px; }
+  .health div { display:flex; gap:8px; align-items:baseline; }
+  .dot { width:7px; height:7px; border-radius:50%; flex:none; margin-top:7px; }
+  .dot.on { background:var(--ok); } .dot.off { background:var(--muted); }
+  .empty { color:var(--muted); font-size:13.5px; padding:8px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div>
+    <h1>RCA Copilot</h1>
+    <div class="sub" id="project">loading…</div>
+  </div>
+  <div class="sub" id="modelInfo"></div>
+</header>
+
+<div class="grid">
+  <section>
+    <h2>Analyse failures</h2>
+    <div class="panel">
+      <div id="drop" tabindex="0" role="button"
+           aria-label="Choose or drop a failure file to analyse">
+        <strong>Drop a failure file here</strong>
+        <span class="sub">Playwright JSON, JUnit XML, or a CSV/XLSX error sheet</span>
+      </div>
+      <input type="file" id="file" hidden
+             accept=".json,.xml,.csv,.tsv,.xlsx,.xlsm,.ods">
+      <div style="display:flex; gap:10px; align-items:center; margin-top:14px;">
+        <button class="primary" id="start" disabled>Start investigation</button>
+        <span class="sub" id="chosen"></span>
+      </div>
+    </div>
+
+    <h2>Progress</h2>
+    <div id="log" role="log" aria-live="polite"><span class="sub">Idle.</span></div>
+  </section>
+
+  <section>
+    <h2>Findings</h2>
+    <div id="findings"><div class="empty">No run yet.</div></div>
+
+    <h2>Sources</h2>
+    <div class="panel health" id="health"><span class="sub">Checking…</span></div>
+  </section>
+</div>
+
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+let chosenFile = null, currentRun = null, stream = null;
+
+// ---- health -------------------------------------------------------------
+fetch('/api/health').then(r => r.json()).then(data => {
+  $('project').textContent = data.project + ' · ' + data.environment +
+    (data.redaction ? ' · redaction on' : ' · redaction OFF');
+  $('modelInfo').textContent = data.model.provider + ' · ' + data.model.model;
+
+  const rows = [];
+  for (const [name, info] of Object.entries(data.providers)) {
+    if (!info.active) continue;
+    rows.push(row(info.ok, 'model backend: ' + name, info.status));
+  }
+  for (const [name, info] of Object.entries(data.sources)) {
+    rows.push(row(info.ok, name, info.status));
+  }
+  $('health').innerHTML = rows.join('');
+}).catch(() => { $('health').innerHTML = '<span class="sub">Health check failed.</span>'; });
+
+function row(ok, label, status) {
+  return '<div><span class="dot ' + (ok ? 'on' : 'off') + '"></span>' +
+         '<span><strong>' + esc(label) + '</strong><br>' +
+         '<span class="sub">' + esc(status) + '</span></span></div>';
+}
+
+// ---- file selection -----------------------------------------------------
+const drop = $('drop');
+drop.addEventListener('click', () => $('file').click());
+drop.addEventListener('keydown', e => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); }
+});
+drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', e => {
+  e.preventDefault(); drop.classList.remove('over');
+  if (e.dataTransfer.files.length) select(e.dataTransfer.files[0]);
+});
+$('file').addEventListener('change', e => {
+  if (e.target.files.length) select(e.target.files[0]);
+});
+
+function select(file) {
+  chosenFile = file;
+  $('chosen').textContent = file.name + ' (' + Math.ceil(file.size / 1024) + ' KB)';
+  $('start').disabled = false;
+}
+
+// ---- run ----------------------------------------------------------------
+$('start').addEventListener('click', async () => {
+  if (!chosenFile) return;
+  $('start').disabled = true;
+  $('findings').innerHTML = '<div class="empty">Investigating…</div>';
+  $('log').innerHTML = '';
+
+  const body = new FormData();
+  body.append('file', chosenFile);
+  try {
+    const response = await fetch('/api/runs', { method: 'POST', body });
+    if (!response.ok) throw new Error('Upload failed: ' + response.status);
+    currentRun = (await response.json()).id;
+    listen(currentRun);
+  } catch (error) {
+    append('error', 'report', error.message);
+    $('start').disabled = false;
+  }
+});
+
+function listen(runId) {
+  if (stream) stream.close();
+  stream = new EventSource('/api/runs/' + runId + '/events');
+  stream.onmessage = (event) => {
+    const payload = JSON.parse(event.data);
+    append(payload.level, payload.stage, payload.message);
+    if (payload.terminal) { stream.close(); stream = null; finish(runId); }
+  };
+  stream.onerror = () => { if (stream) { stream.close(); stream = null; } finish(runId); };
+}
+
+async function finish(runId) {
+  $('start').disabled = false;
+  try {
+    const data = await (await fetch('/api/runs/' + runId)).json();
+    if (data.error) {
+      $('findings').innerHTML = '<div class="finding"><h3>Run failed</h3><p class="sub">' +
+        esc(data.error) + (data.hint ? '<br>' + esc(data.hint) : '') + '</p></div>';
+      return;
+    }
+    const findings = data.findings || [];
+    if (!findings.length) {
+      $('findings').innerHTML = '<div class="empty">No findings produced.</div>';
+      return;
+    }
+    $('findings').innerHTML = findings.map(f =>
+      '<article class="finding"><h3>' + esc(f.headline) + '</h3><div class="tags">' +
+      '<span class="tag">' + esc(f.fault_domain.replace(/_/g, ' ')) + '</span>' +
+      '<span class="tag ' + esc(f.confidence_label) + '">' + esc(f.confidence_label) +
+      ' · ' + Math.round(f.confidence * 100) + '%</span>' +
+      '<span class="tag">' + f.tests + ' test' + (f.tests === 1 ? '' : 's') + '</span>' +
+      '<span class="tag"><code>' + esc(f.fingerprint) + '</code></span>' +
+      '</div></article>'
+    ).join('') +
+      '<p style="margin-top:14px"><a href="/api/runs/' + encodeURIComponent(runId) +
+      '/report?format=html" target="_blank">Open the full report →</a></p>';
+  } catch (error) {
+    append('error', 'report', 'Could not load results: ' + error.message);
+  }
+}
+
+function append(level, stage, message) {
+  const line = document.createElement('div');
+  line.className = level || 'info';
+  line.innerHTML = '<span class="stage">' + esc(stage || '') + '</span>' + esc(message || '');
+  $('log').appendChild(line);
+  $('log').scrollTop = $('log').scrollHeight;
+}
+
+function esc(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g,
+    c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[c]);
+}
+</script>
+</body>
+</html>
