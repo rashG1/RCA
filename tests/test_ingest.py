@@ -128,6 +128,44 @@ class TestPlaywrightLoader:
         assert loaded.records[0].retry_count == 1
         assert "first attempt" not in loaded.records[0].error_message
 
+    def test_reads_the_http_method_from_the_error_text(self, tmp_path):
+        # The method is half the key used to match an OpenAPI operation, so
+        # defaulting a POST to GET resolves the wrong contract.
+        report = {
+            "suites": [
+                {
+                    "title": "Checkout",
+                    "specs": [
+                        {
+                            "title": "rejects zero quantity",
+                            "ok": False,
+                            "file": "e2e/checkout.spec.js",
+                            "tests": [
+                                {
+                                    "results": [
+                                        {
+                                            "status": "failed",
+                                            "error": {
+                                                "message": "POST https://shop.example/api/cart/checkout "
+                                                "responded with status 500"
+                                            },
+                                        }
+                                    ]
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ]
+        }
+        path = tmp_path / "results.json"
+        path.write_text(json.dumps(report), encoding="utf-8")
+
+        call = load_failures(path).records[0].api_calls[0]
+        assert call.method == "POST"
+        assert call.path == "/api/cart/checkout"
+        assert call.status == 500
+
     def test_extracts_step_and_correlation_id(self, tmp_path):
         record = load_failures(self._report(tmp_path)).records[0]
         assert record.failing_step == "waitForState"

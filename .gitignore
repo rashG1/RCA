@@ -16,8 +16,11 @@ env/
 .env
 .env.local
 
-# Runtime state: indexes, caches, history, uploads
+# Runtime state: indexes, caches, history, uploads. Generated on every run and
+# specific to one machine, so never committed.
 .rca/
+.rca-index/
+.rca-history.db
 reports/
 
 # Tooling
