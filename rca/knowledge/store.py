@@ -28,6 +28,16 @@ from .embedder import Embedder
 _TOKEN = re.compile(r"[A-Za-z0-9_]+")
 
 
+def _list_tables(db) -> list[str]:
+    """LanceDB renamed ``table_names()`` to ``list_tables()``. Support both, so
+    the store keeps working across the versions a client might already have."""
+    lister = getattr(db, "list_tables", None) or getattr(db, "table_names", None)
+    try:
+        return list(lister()) if lister else []
+    except Exception:  # noqa: BLE001 — an unreadable index is not fatal
+        return []
+
+
 def tokenize(text: str) -> list[str]:
     """Lower-cased tokens, with camelCase and snake_case also split apart.
 
@@ -149,7 +159,7 @@ class HybridStore:
             return
         try:
             db = lancedb.connect(str(self.index_dir / "lancedb"))
-            if "specs" in db.table_names():
+            if "specs" in _list_tables(db):
                 self._table = db.open_table("specs")
                 self._vectors_ready = True
         except Exception as exc:  # noqa: BLE001
@@ -190,7 +200,7 @@ class HybridStore:
                 for index, (chunk, vector) in enumerate(zip(self.chunks, vectors))
             ]
             db = lancedb.connect(str(self.index_dir / "lancedb"))
-            if "specs" in db.table_names():
+            if "specs" in _list_tables(db):
                 db.drop_table("specs")
             self._table = db.create_table("specs", data=rows)
             self._vectors_ready = True

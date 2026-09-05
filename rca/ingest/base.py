@@ -20,26 +20,43 @@ from typing import Any, Iterable
 from ..core.models import FailureRecord
 
 #: canonical field -> accepted header spellings (lower-cased, punctuation-free)
+#:
+#: Ordering is significant: the first alias present in the sheet wins. So the
+#: precise names come first and the vague ones last, which is what stops a sheet
+#: containing both "Error" and "Comments" binding the error to the comments
+#: column. The list is long on purpose — every heading covered here is one a
+#: client does not have to configure or rename.
 FIELD_ALIASES: dict[str, tuple[str, ...]] = {
-    "test_title": ("test", "testname", "testtitle", "title", "scenario", "case", "testcase", "name"),
-    "suite": ("suite", "testsuite", "feature", "module", "epic", "describe"),
-    "spec_file": ("file", "specfile", "spec", "path", "testfile", "location", "filepath"),
+    "test_title": ("test", "testname", "testtitle", "title", "scenario", "scenarioname",
+                   "case", "testcase", "testscenario", "testdescription", "name"),
+    "suite": ("suite", "testsuite", "feature", "module", "epic", "describe", "component"),
+    "spec_file": ("file", "specfile", "spec", "scriptpath", "script", "testscript",
+                  "path", "testfile", "location", "filepath"),
     "project": ("project", "app", "application", "product", "browser", "projectname"),
-    "environment": ("env", "environment", "stage", "region", "tenant"),
-    "error_message": ("error", "errormessage", "message", "failure", "failurereason", "reason",
-                      "details", "errordetails", "description", "exception"),
-    "error_type": ("errortype", "type", "category", "exceptiontype", "errorclass"),
-    "stack_trace": ("stack", "stacktrace", "trace", "traceback", "callstack"),
-    "failing_step": ("step", "failingstep", "failedstep", "action", "laststep"),
-    "started_at": ("timestamp", "time", "date", "starttime", "startedat", "when", "rundate"),
-    "duration_ms": ("duration", "durationms", "elapsed", "timems", "runtime"),
-    "retry_count": ("retry", "retries", "retrycount", "attempt", "attempts"),
-    "status": ("status", "result", "outcome", "state"),
+    "environment": ("env", "environment", "envname", "testenv", "stage", "region", "tenant"),
+    "error_message": ("error", "errormessage", "errorlog", "message", "failure",
+                      "failurereason", "failuremessage", "reason",
+                      "defectdescription", "bugdescription", "defect", "issue",
+                      "observedbehaviour", "observedbehavior", "actualresult",
+                      "details", "errordetails", "description", "exception",
+                      "actual", "comments", "remarks"),
+    "error_type": ("errortype", "type", "category", "exceptiontype", "errorclass",
+                   "defecttype", "failuretype"),
+    "stack_trace": ("stack", "stacktrace", "trace", "traceback", "callstack", "stacklog"),
+    "failing_step": ("step", "failingstep", "failedstep", "action", "laststep",
+                     "teststep", "stepname"),
+    "started_at": ("timestamp", "time", "date", "starttime", "startedat", "executedon",
+                   "executiondate", "when", "rundate"),
+    "duration_ms": ("duration", "durationms", "elapsed", "timems", "runtime", "executiontime"),
+    "retry_count": ("retry", "retries", "retrycount", "attempt", "attempts", "rerun"),
+    "status": ("status", "result", "outcome", "state", "teststatus", "executionstatus",
+               "passfail", "testresult"),
     "correlation_ids": ("correlationid", "traceid", "requestid", "xrequestid", "spanid",
-                        "correlation", "transactionid"),
-    "api_endpoint": ("endpoint", "api", "url", "route", "apiendpoint", "requesturl", "uri"),
-    "api_method": ("method", "httpmethod", "verb"),
-    "api_status": ("statuscode", "httpstatus", "responsecode", "responsestatus"),
+                        "correlation", "correlationref", "traceref", "transactionid"),
+    "api_endpoint": ("endpoint", "api", "url", "route", "apiendpoint", "requesturl",
+                     "uri", "apipath", "servicecall"),
+    "api_method": ("method", "httpmethod", "verb", "requestmethod"),
+    "api_status": ("statuscode", "httpstatus", "responsecode", "responsestatus", "httpcode"),
 }
 
 _NORMALISE = re.compile(r"[^a-z0-9]+")
