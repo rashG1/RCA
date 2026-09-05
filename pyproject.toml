@@ -65,12 +65,12 @@ all = [
 rca = "rca.interfaces.cli:main"
 
 [tool.hatch.build.targets.wheel]
+# Hatchling ships every file under the package directory, so the non-Python
+# data files (scaffold YAML, Jinja templates, the web console) are included
+# without further declaration. An explicit force-include here would add them a
+# second time and fail the wheel build — which an editable install does not
+# catch, because it never builds a wheel.
 packages = ["rca"]
-
-[tool.hatch.build.targets.wheel.force-include]
-"rca/scaffold_files" = "rca/scaffold_files"
-"rca/report/templates" = "rca/report/templates"
-"rca/interfaces/web" = "rca/interfaces/web"
 
 [tool.ruff]
 line-length = 100

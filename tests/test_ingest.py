@@ -30,9 +30,32 @@ class TestFieldMapping:
     def test_extra_aliases_extend_the_table(self):
         # A client keeps their own vocabulary instead of renaming a spreadsheet.
         mapping = build_field_map(
-            ["Defect Description"], {"error_message": ["Defect Description"]}
+            ["Observed Outcome"], {"error_message": ["Observed Outcome"]}
         )
-        assert mapping["error_message"] == "Defect Description"
+        assert mapping["error_message"] == "Observed Outcome"
+
+    @pytest.mark.parametrize(
+        "header,field",
+        [
+            ("Defect Description", "error_message"),
+            ("Bug Description", "error_message"),
+            ("Observed Behaviour", "error_message"),
+            ("Actual Result", "error_message"),
+            ("Script Path", "spec_file"),
+            ("Scenario Name", "test_title"),
+            ("Execution Status", "status"),
+            ("Trace Ref", "correlation_ids"),
+            ("HTTP Code", "api_status"),
+        ],
+    )
+    def test_recognises_common_qa_spreadsheet_headings(self, header, field):
+        # Every heading covered here is one a client does not have to configure.
+        assert build_field_map([header])[field] == header
+
+    def test_precise_headings_win_over_vague_ones(self):
+        # A sheet with both must not bind the error to the notes column.
+        mapping = build_field_map(["Comments", "Error Message"])
+        assert mapping["error_message"] == "Error Message"
 
 
 class TestTimestamps:

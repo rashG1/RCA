@@ -29,6 +29,21 @@ from ..engine.pipeline import Pipeline
 from ..llm.registry import build_all
 from ..report.render import ReportRenderer
 
+# FastAPI is an optional extra, but its types must live in *module* globals
+# rather than inside the factory: this module uses postponed annotations, so
+# FastAPI resolves route signatures against these globals when it builds the
+# OpenAPI schema. Importing them locally leaves `BackgroundTasks` an
+# unresolvable forward reference and breaks /openapi.json and /docs.
+try:
+    from fastapi import BackgroundTasks, FastAPI, HTTPException, UploadFile
+    from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+
+    FASTAPI_IMPORT_ERROR: str = ""
+except ImportError as exc:  # pragma: no cover - exercised only without the extra
+    BackgroundTasks = FastAPI = HTTPException = UploadFile = None  # type: ignore[assignment]
+    HTMLResponse = JSONResponse = StreamingResponse = None  # type: ignore[assignment]
+    FASTAPI_IMPORT_ERROR = str(exc)
+
 CONSOLE_HTML = Path(__file__).parent / "web" / "console.html"
 
 
@@ -101,8 +116,11 @@ class RunRecord:
 
 
 def create_app(config: Config | None = None):
-    from fastapi import BackgroundTasks, FastAPI, HTTPException, UploadFile
-    from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+    if FastAPI is None:
+        raise RCAError(
+            f"The server extras are not installed ({FASTAPI_IMPORT_ERROR}).",
+            hint="pip install 'rca-copilot[server]'",
+        )
 
     cfg = config or load_config()
     app = FastAPI(
