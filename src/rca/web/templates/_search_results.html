@@ -1,0 +1,18 @@
+{% if error %}
+  <p class="message error">{{ error }}</p>
+{% elif q and not hits %}
+  <p class="muted">No matches.</p>
+{% endif %}
+<ol class="hits">
+{% for h in hits %}
+  <li>
+    <a href="{{ h.url }}" target="_blank" rel="noopener">{{ h.title }}</a> <span class="muted">› {{ h.heading }}</span>
+    <div class="meta">
+      v{{ h.version }} · indexed {{ h.indexed_at|ago }} ·
+      <span class="{{ {'current': 'ok', 'refreshed': 'info', 'removed': 'error', 'unverified': 'warn'}.get(h.freshness, 'muted') }}">{{ h.freshness }}</span> ·
+      score {{ '%.4f'|format(h.score) }} (meaning #{{ h.vector_rank or '–' }}, keywords #{{ h.keyword_rank or '–' }})
+    </div>
+    <pre class="snippet">{{ h.body[:800] }}</pre>
+  </li>
+{% endfor %}
+</ol>
