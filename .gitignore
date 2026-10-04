@@ -14,25 +14,29 @@ env/
 
 # Secrets — .env.example is committed, .env is not
 .env
-.env.local
+.env.*
+!.env.example
 
-# Runtime state: indexes, caches, history, uploads. Generated on every run and
-# specific to one machine, so never committed.
-.rca/
-.rca-index/
-.rca-history.db
-reports/
+# Local-only working files
+/plan.md
+/examples/
 
-# Tooling
+# Tool caches and reports
 .pytest_cache/
-.mypy_cache/
 .ruff_cache/
+.mypy_cache/
+.pyright/
 .coverage
+.coverage.*
 htmlcov/
 
-# IDE / OS
+# Logs
+*.log
+
+# Editors and OS
 .vscode/
 .idea/
 *.swp
 .DS_Store
 Thumbs.db
+desktop.ini
