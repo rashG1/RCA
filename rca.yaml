@@ -1,0 +1,15 @@
+# RCA bot configuration. Secrets come from .env as ${secret:NAME}.
+project: freebyzone
+database_url: ${secret:DATABASE_URL}
+
+llm:
+  base_url: http://127.0.0.1:11434
+  embed_model: nomic-embed-text
+
+sources:
+  - id: specs
+    type: confluence
+    url: ${secret:CONFLUENCE_URL}
+    user: ${secret:ATLASSIAN_EMAIL}
+    token: ${secret:ATLASSIAN_TOKEN}
+    spaces: [FBZ]
