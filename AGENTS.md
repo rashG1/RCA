@@ -1,0 +1,110 @@
+# AGENTS.md: RCA bot
+
+Instructions for anyone working in this repo, people and coding agents alike. Read this first.
+
+The RCA bot is a self-hosted tool that finds the root cause of E2E test failures from project knowledge.
+Built so far: the **Confluence loader**. It syncs Confluence into PostgreSQL (pgvector + full-text search) and has
+a dashboard that shows the sync status and lets you search what was loaded. The full roadmap is in `plan.md`
+(local only, not in git).
+
+## Set up (once)
+
+Needs Docker Desktop (running), Ollama and uv.
+
+```bash
+cp .env.example .env              # fill in CONFLUENCE_URL, ATLASSIAN_EMAIL, ATLASSIAN_TOKEN
+docker compose up -d postgres     # PostgreSQL 16 + pgvector on 127.0.0.1:55432
+ollama pull nomic-embed-text      # embedding model
+uv sync                           # Python 3.13 and dependencies
+```
+
+Get the Confluence token at https://id.atlassian.com/manage-profile/security/api-tokens and choose
+**Create API token** (the plain one, not "with scopes").
+
+## Use it
+
+| Command | What it does |
+|---|---|
+| `uv run rca sync` | Load new and changed pages, remove deleted ones. Run it again any time; unchanged pages cost nothing. |
+| `uv run rca search "question" [--fresh]` | Show the indexed sections that match. `--fresh` first checks each hit against Confluence. |
+| `uv run rca status` | Last sync result and counts for each source |
+| `uv run rca serve` | Dashboard at http://127.0.0.1:8000 |
+
+On the dashboard, each source card shows one of these states:
+- **Loaded successfully**: the last sync worked. The card lists pages added, modified (v1 → v2) and removed.
+- **Sync failed**: Confluence or Ollama couldn't be reached. Search still uses the last good index.
+- **Needs attention**: more than half the pages disappeared at once, so nothing was removed (usually a permissions
+  change). If they really were deleted, run `uv run rca sync specs --allow-mass-removal`.
+
+**To check that a sync works:** edit a page in Confluence, click **Sync now**, and look for "Modified … v1 → v2".
+Then search for the new text and confirm the hit shows the new version.
+
+**Settings** are in `rca.yaml`. To load another space, add its key to `spaces`. Secrets stay in `.env` and are
+referenced as `${secret:NAME}`.
+
+## Troubleshooting
+
+| Message | Fix |
+|---|---|
+| `PostgreSQL isn't reachable` | Start Docker Desktop, then `docker compose up -d postgres` |
+| `Ollama doesn't have nomic-embed-text` | `ollama pull nomic-embed-text` |
+| `llama-server process has terminated … 0xe06d7363` | The GPU can't run the 16-bit model. Keep `embed_on_cpu: true` (the default). |
+| `Confluence rejected the login` | Check `ATLASSIAN_EMAIL` and create a new plain API token |
+| Everything is slow on Windows | Use `127.0.0.1`, never `localhost` (IPv6 fallback costs about 2 s per connection) |
+
+## Repo map
+
+```
+rca.yaml, .env.example       settings; secrets come from .env
+compose.yaml                 PostgreSQL + pgvector
+src/rca/
+  config.py, db.py           settings loader, connection pool
+  migrations/                numbered .sql files, applied at start-up
+  connectors/                one package per source; confluence/README.md explains the loader
+  index/                     chunking, embeddings, atomic indexing, hybrid search
+  sync.py                    sync runs, safe removals, freshness refresh
+  runtime.py, status.py, cli.py   shared wiring and the `rca` command
+  web/                       dashboard (FastAPI + Jinja2 + HTMX, no build step)
+tests/                       fakes.py, conftest.py, one file per area; test_live.py runs with -m live
+```
+
+Feature READMEs: `src/rca/connectors/confluence/README.md`.
+
+## Working rules
+
+### Code
+- Keep it simple: functions, dataclasses, and plain SQL through asyncpg. No ORM, and no new framework or layer
+  without a clear need. One module per job.
+- Match the surrounding code: type hints, short docstrings that say *why*, the same naming.
+- To add a new source, implement `Connector` in `connectors/base.py`. Sync, indexing and search stay generic.
+- To change the schema, add a new numbered file in `src/rca/migrations/`. Never edit a migration that has already
+  run.
+- Never commit secrets. Put them in `.env` (gitignored) and reference them as `${secret:NAME}`.
+
+### Tests
+- Every behaviour gets a test. Use the fakes in `tests/fakes.py`; tests must not need the network.
+- Anything that needs real Confluence or Ollama is marked `@pytest.mark.live`.
+- Before every commit, all of these must pass (they need the compose Postgres running):
+  ```bash
+  uv run ruff check src tests && uv run ruff format --check src tests && uv run pyright && uv run pytest
+  ```
+
+### Docs
+- After implementing a feature, add or update a `README.md` next to its code. Keep it brief and precise:
+  - what was built
+  - why each important choice was made
+  - how to run it
+  - which test covers which behaviour
+  - what isn't done yet
+- Only READMEs; no other doc files unless asked.
+
+### Git
+1. Update `.gitignore` first for any new generated or local-only files.
+2. Use Conventional Commits: `feat(scope):`, `fix:`, `test:`, `docs:`, `build:`, `chore:`, `refactor:`.
+   The subject is imperative and at most 72 characters; the body says why.
+3. One logical change per commit. Code, tests and docs go in separate commits, ordered so that each commit works.
+4. Push after each commit, not all at once at the end.
+5. The author is **Rashmika Rathnayaka <rashmikarathnayaka01@gmail.com>** (from git config). Don't add
+   `Co-Authored-By` or any other AI attribution lines.
+6. Work on feature branches (currently `feat/rca-copilot`). Never force-push or rewrite pushed history without
+   asking.
