@@ -1,0 +1,11 @@
+# My workspace
+
+My dated notes on what I built, why, and what's next, for revising and planning changes.
+
+- One folder per connector or feature, for example `confluence-connector/`.
+- One file per working day, named `YYYY-MM-DD.md`.
+- Each note has the same sections: what I built, tech choices and why, problems and fixes, numbers, next steps.
+
+| Folder | Notes |
+|---|---|
+| [confluence-connector](confluence-connector/) | [2026-10-04](confluence-connector/2026-10-04.md): first version of the loader, dashboard and tests |
