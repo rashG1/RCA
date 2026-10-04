@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>RCA bot</h1>
+
+<h2>Knowledge sources</h2>
+{% for s in sources %}
+  {% include "_source_card.html" %}
+{% else %}
+  <p class="muted">No sources in rca.yaml.</p>
+{% endfor %}
+
+<h2>Search the index</h2>
+<p class="muted">Ask about something in your documents to check it was loaded.</p>
+<form hx-get="/search" hx-target="#results" hx-indicator="#searching">
+  <input type="search" name="q" required placeholder="e.g. How many freebies can a member claim per day?">
+  <label><input type="checkbox" name="fresh" value="true"> Check results against the source now</label>
+  <button>Search</button>
+  <span id="searching" class="htmx-indicator muted">Searching…</span>
+</form>
+<div id="results"></div>
+{% endblock %}
