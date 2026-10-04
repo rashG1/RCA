@@ -66,6 +66,7 @@ src/rca/
   runtime.py, status.py, cli.py   shared wiring and the `rca` command
   web/                       dashboard (FastAPI + Jinja2 + HTMX, no build step)
 tests/                       fakes.py, conftest.py, one file per area; test_live.py runs with -m live
+my-workspace/                dated work notes: one folder per connector or feature, one file per day
 ```
 
 Feature READMEs: `src/rca/connectors/confluence/README.md`.
@@ -96,7 +97,18 @@ Feature READMEs: `src/rca/connectors/confluence/README.md`.
   - how to run it
   - which test covers which behaviour
   - what isn't done yet
-- Only READMEs; no other doc files unless asked.
+- At the end of each working day, add a dated note: `my-workspace/<feature>/YYYY-MM-DD.md`. Use the same
+  sections as the existing notes:
+  - what I built
+  - tech choices and why, against the alternatives
+  - what's different from a basic approach
+  - problems and fixes
+  - numbers
+  - next steps
+  - where to look
+
+  Add a row for it in `my-workspace/README.md`.
+- No other doc files unless asked.
 
 ### Git
 1. Update `.gitignore` first for any new generated or local-only files.
