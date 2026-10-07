@@ -8,5 +8,5 @@ My dated notes on what I built, why, and what's next, for revising and planning 
 
 | Folder | Notes |
 |---|---|
-| [confluence-connector](confluence-connector/) | [2026-10-04](confluence-connector/2026-10-04.md): first version of the loader, dashboard and tests |
+| [confluence-connector](confluence-connector/) | [2026-10-04](confluence-connector/2026-10-04.md): first version of the loader, dashboard and tests · [2026-10-08](confluence-connector/2026-10-08.md): API endpoints moved into rca.yaml |
 | [dashboard-frontend](dashboard-frontend/) | [2026-10-07](dashboard-frontend/2026-10-07.md): dashboard rebuilt in React, with a JSON API |
