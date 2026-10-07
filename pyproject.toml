@@ -7,7 +7,6 @@ dependencies = [
     "asyncpg>=0.30",
     "fastapi>=0.115",
     "httpx>=0.28",
-    "jinja2>=3.1",
     "pydantic>=2.10",
     "python-dotenv>=1.0",
     "pyyaml>=6.0",
@@ -32,6 +31,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/rca"]
+artifacts = ["src/rca/web/static/**"]  # the built dashboard is gitignored, but belongs in the package
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
