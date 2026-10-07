@@ -13,8 +13,8 @@ uv sync                               # Python 3.13 environment
 uv run rca sync                       # load or update every source in rca.yaml
 uv run rca search "How many freebies can a member claim per day?" [--fresh]
 uv run rca status
-uv run rca serve                      # dashboard at http://127.0.0.1:8000
-uv run pytest                         # 50 offline tests, ~10 s (needs the compose Postgres)
+uv run rca serve                      # dashboard at http://127.0.0.1:8000 (build it first: see frontend/README.md)
+uv run pytest                         # offline tests, ~12 s (needs the compose Postgres)
 uv run pytest -m live                 # against the real space and Ollama
 ```
 
@@ -74,7 +74,7 @@ Settings are in `rca.yaml`. Secrets (`CONFLUENCE_URL`, `ATLASSIAN_EMAIL`, `ATLAS
 | `index/chunking.py`, `index/embed.py` | Heading-based chunks; Ollama embeddings |
 | `index/indexer.py`, `index/search.py` | Atomic page swap with embedding reuse; hybrid search |
 | `sync.py` | Sync run, removals, guards, freshness refresh |
-| `status.py`, `runtime.py`, `cli.py`, `web/` | Dashboard and CLI on top of the above |
+| `status.py`, `runtime.py`, `cli.py`, `web/` | CLI and the dashboard's JSON API on top of the above (the UI is in `frontend/`) |
 | `migrations/001_index.sql` | Tables: `sources`, `sync_runs`, `documents`, `document_versions`, `chunks` |
 
 ## Decisions

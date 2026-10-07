@@ -4,18 +4,19 @@ Instructions for anyone working in this repo, people and coding agents alike. Re
 
 The RCA bot is a self-hosted tool that finds the root cause of E2E test failures from project knowledge.
 Built so far: the **Confluence loader**. It syncs Confluence into PostgreSQL (pgvector + full-text search) and has
-a dashboard that shows the sync status and lets you search what was loaded. The full roadmap is in `plan.md`
+a React dashboard that shows the sync status and lets you search what was loaded. The full roadmap is in `plan.md`
 (local only, not in git).
 
 ## Set up (once)
 
-Needs Docker Desktop (running), Ollama and uv.
+Needs Docker Desktop (running), Ollama, uv and Node.js.
 
 ```bash
 cp .env.example .env              # fill in CONFLUENCE_URL, ATLASSIAN_EMAIL, ATLASSIAN_TOKEN
 docker compose up -d postgres     # PostgreSQL 16 + pgvector on 127.0.0.1:15432
 ollama pull nomic-embed-text      # embedding model
 uv sync                           # Python 3.13 and dependencies
+cd frontend && npm install && npm run build && cd ..   # the dashboard
 ```
 
 Get the Confluence token at https://id.atlassian.com/manage-profile/security/api-tokens and choose
@@ -28,7 +29,8 @@ Get the Confluence token at https://id.atlassian.com/manage-profile/security/api
 | `uv run rca sync` | Load new and changed pages, remove deleted ones. Run it again any time; unchanged pages cost nothing. |
 | `uv run rca search "question" [--fresh]` | Show the indexed sections that match. `--fresh` first checks each hit against Confluence. |
 | `uv run rca status` | Last sync result and counts for each source |
-| `uv run rca serve` | Dashboard at http://127.0.0.1:8000 |
+| `uv run rca serve` | Dashboard and API at http://127.0.0.1:8000. Run `npm run build` in `frontend/` after UI changes. |
+| `npm run dev` (in `frontend/`) | While changing the UI: live-reloading dashboard at http://127.0.0.1:5173, using `rca serve` for the API |
 
 On the dashboard, each source card shows one of these states:
 - **Loaded successfully**: the last sync worked. The card lists pages added, modified (v1 → v2) and removed.
@@ -52,6 +54,7 @@ referenced as `${secret:NAME}`.
 | `llama-server process has terminated … 0xe06d7363` | The GPU can't run the 16-bit model. Keep `embed_on_cpu: true` (the default). |
 | `Confluence rejected the login` | Check `ATLASSIAN_EMAIL` and create a new plain API token |
 | Everything is slow on Windows | Use `127.0.0.1`, never `localhost` (IPv6 fallback costs about 2 s per connection) |
+| `The dashboard isn't built yet` | `cd frontend && npm install && npm run build` |
 
 ## Repo map
 
@@ -65,12 +68,13 @@ src/rca/
   index/                     chunking, embeddings, atomic indexing, hybrid search
   sync.py                    sync runs, safe removals, freshness refresh
   runtime.py, status.py, cli.py   shared wiring and the `rca` command
-  web/                       dashboard (FastAPI + Jinja2 + HTMX, no build step)
+  web/                       dashboard backend: JSON API under /api (schemas.py), serves the built React app
 tests/                       fakes.py, conftest.py, one file per area; test_live.py runs with -m live
+frontend/                    React dashboard (Vite + TypeScript); builds into src/rca/web/static
 my-workspace/                dated work notes: one folder per connector or feature, one file per day
 ```
 
-Feature READMEs: `src/rca/connectors/confluence/README.md`.
+Feature READMEs: `src/rca/connectors/confluence/README.md`, `frontend/README.md`.
 
 ## Working rules
 
@@ -82,13 +86,20 @@ Feature READMEs: `src/rca/connectors/confluence/README.md`.
 - To change the schema, add a new numbered file in `src/rca/migrations/`. Never edit a migration that has already
   run.
 - Never commit secrets. Put them in `.env` (gitignored) and reference them as `${secret:NAME}`.
+- Frontend:
+  - Use React's own `useState` and `useEffect` with `fetch`, and plain CSS. No state, data-fetching or CSS
+    libraries.
+  - Panels load data; cards only display it.
+  - When `src/rca/web/schemas.py` changes, change `frontend/src/api/types.ts` the same way.
 
 ### Tests
 - Every behaviour gets a test. Use the fakes in `tests/fakes.py`; tests must not need the network.
 - Anything that needs real Confluence or Ollama is marked `@pytest.mark.live`.
-- Before every commit, all of these must pass (they need the compose Postgres running):
+- Frontend tests sit next to the file they test and stub `fetch` with `frontend/src/test/fixtures.ts`.
+- Before every commit, all of these must pass (the Python ones need the compose Postgres running):
   ```bash
   uv run ruff check src tests && uv run ruff format --check src tests && uv run pyright && uv run pytest
+  cd frontend && npm run check
   ```
 
 ### Docs
