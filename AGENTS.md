@@ -42,7 +42,8 @@ On the dashboard, each source card shows one of these states:
 Then search for the new text and confirm the hit shows the new version.
 
 **Settings** are in `rca.yaml`. To load another space, add its key to `spaces`. Secrets stay in `.env` and are
-referenced as `${secret:NAME}`.
+referenced as `${secret:NAME}`. The Confluence API endpoints are under the source's `api:` block. Change them
+there, never in code.
 
 ## Troubleshooting
 
@@ -55,6 +56,7 @@ referenced as `${secret:NAME}`.
 | `Confluence rejected the login` | Check `ATLASSIAN_EMAIL` and create a new plain API token |
 | Everything is slow on Windows | Use `127.0.0.1`, never `localhost` (IPv6 fallback costs about 2 s per connection) |
 | `The dashboard isn't built yet` | `cd frontend && npm install && npm run build` |
+| `Confluence returned HTTP 404/410 … update api: … in rca.yaml` | Atlassian moved an endpoint. Check its developer changelog and update the paths under `api:` in `rca.yaml`. |
 
 ## Repo map
 
@@ -86,6 +88,8 @@ Feature READMEs: `src/rca/connectors/confluence/README.md`, `frontend/README.md`
 - To change the schema, add a new numbered file in `src/rca/migrations/`. Never edit a migration that has already
   run.
 - Never commit secrets. Put them in `.env` (gitignored) and reference them as `${secret:NAME}`.
+- Don't hard-code external URLs or API endpoint paths. Put them in `rca.yaml`, with defaults in the settings models
+  in `config.py` (see the Confluence source's `api:` block).
 - Frontend:
   - Use React's own `useState` and `useEffect` with `fetch`, and plain CSS. No state, data-fetching or CSS
     libraries.

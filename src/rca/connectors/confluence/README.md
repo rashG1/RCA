@@ -21,6 +21,11 @@ uv run pytest -m live                 # against the real space and Ollama
 Settings are in `rca.yaml`. Secrets (`CONFLUENCE_URL`, `ATLASSIAN_EMAIL`, `ATLASSIAN_TOKEN`, `DATABASE_URL`) go in
 `.env` and are referenced as `${secret:NAME}`.
 
+**API endpoints** are in `rca.yaml` too, under the source's `api:` block (`spaces`, `space_pages`, `pages`, `page`,
+`page_labels`), and the client contains no URL paths. If Atlassian moves an endpoint, change it there. A sync that
+gets HTTP 404 or 410 says so and removes nothing. If a new API version also changes the response fields, the
+parsing in `client.py` needs updating as well. Run `uv run pytest -m live` to check against the real API.
+
 ## How a sync works
 
 1. **List** every current page in the configured spaces with its version, title and parent. This is metadata only,
@@ -63,6 +68,9 @@ Settings are in `rca.yaml`. Secrets (`CONFLUENCE_URL`, `ATLASSIAN_EMAIL`, `ATLAS
   Confluence, re-indexes changed pages, drops deleted ones, and marks hits `unverified` when Confluence can't be
   reached. Hits always carry the page `version` and `indexed_at`.
 - Runs left as `running` by a crashed process are marked failed at the start of the next sync.
+- **A moved API fails safely.** If Atlassian moves the API and `api:` in `rca.yaml` still has the old paths, the
+  sync fails with a hint to update them and removes nothing (`test_a_moved_api_fails_with_a_hint_to_update_rca_yaml`).
+  With the new paths in `rca.yaml`, it works again (`test_api_endpoints_come_from_the_config`).
 
 ## Files
 
