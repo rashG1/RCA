@@ -41,6 +41,7 @@ class FakeConfluence:
         self.fail_listing_after_first_page = False  # HTTP 500 part-way through the page listing
         self.delay = 0.0  # seconds added to every request
         self.body_fetches: list[str] = []  # ids of pages whose content was fetched
+        self.api_prefix = "/api/v2"  # change it to simulate Atlassian moving the API
 
     @classmethod
     def freebyzone(cls) -> FakeConfluence:
@@ -104,22 +105,26 @@ class FakeConfluence:
         if self.offline:
             raise httpx.ConnectError("offline", request=request)
         path = request.url.path.removeprefix("/wiki")
+        if not path.startswith(self.api_prefix):
+            return httpx.Response(404)
+        path = path.removeprefix(self.api_prefix)
         params = request.url.params
         visible = [page for page in self.pages.values() if page.visible]
 
-        if path == "/api/v2/spaces":
+        if path == "/spaces":
             return _json({"results": [self.space] if params.get("keys") == self.space["key"] else []})
-        if path == f"/api/v2/spaces/{self.space['id']}/pages":
+        if path == f"/spaces/{self.space['id']}/pages":
             start = int(params.get("cursor", "0"))
             if start and self.fail_listing_after_first_page:
                 return httpx.Response(500)
             end = start + self.page_size
-            links = {"next": f"/wiki/api/v2/spaces/{self.space['id']}/pages?cursor={end}"} if end < len(visible) else {}
+            next_page = f"/wiki{self.api_prefix}/spaces/{self.space['id']}/pages?cursor={end}"
+            links = {"next": next_page} if end < len(visible) else {}
             return _json({"results": [self._summary(page) for page in visible[start:end]], "_links": links})
-        if path == "/api/v2/pages":
+        if path == "/pages":
             wanted = set(params.get("id", "").split(","))
             return _json({"results": [self._summary(page) for page in visible if page.id in wanted], "_links": {}})
-        match = re.fullmatch(r"/api/v2/pages/(\w+)(/labels)?", path)
+        match = re.fullmatch(r"/pages/(\w+)(/labels)?", path)
         if match:
             page = self.pages.get(match.group(1))
             if page is None or not page.visible:

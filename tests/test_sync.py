@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 
 import asyncpg
+import httpx
 
+from rca.config import ConfluenceApi, ConfluenceSourceConfig
 from rca.connectors.confluence import ConfluenceConnector
 from rca.index.search import search
 from rca.sync import sync_source
@@ -189,3 +191,25 @@ async def test_only_one_sync_of_a_source_runs_at_a_time(
     fake.delay = 0.05
     first, second = await asyncio.gather(sync_source(pool, connector, embedder), sync_source(pool, connector, embedder))
     assert sorted([first.status, second.status]) == ["skipped", "succeeded"]
+
+
+async def test_api_endpoints_come_from_the_config(
+    pool: asyncpg.Pool, embedder: FakeEmbedder, fake: FakeConfluence, source_config: ConfluenceSourceConfig
+) -> None:
+    fake.api_prefix = "/api/v3"  # Atlassian moved the API
+    moved = {name: path.replace("/api/v2", "/api/v3") for name, path in ConfluenceApi().model_dump().items()}
+    config = source_config.model_copy(update={"api": ConfluenceApi(**moved)})
+    connector = ConfluenceConnector(config, transport=httpx.MockTransport(fake.handle))
+    try:
+        result = await sync_source(pool, connector, embedder)
+    finally:
+        await connector.aclose()
+    assert (result.status, result.created) == ("succeeded", 5)
+
+
+async def test_a_moved_api_fails_with_a_hint_to_update_rca_yaml(pool, connector, embedder, fake) -> None:
+    await sync_source(pool, connector, embedder)
+    fake.api_prefix = "/api/v3"  # the config still points at v2
+    result = await sync_source(pool, connector, embedder)
+    assert result.status == "failed" and "update `api:`" in (result.message or "")
+    assert len(await titles(pool)) == 5  # nothing removed
