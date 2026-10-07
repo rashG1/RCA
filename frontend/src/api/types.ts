@@ -1,0 +1,66 @@
+// The JSON the backend returns. Keep in step with src/rca/web/schemas.py.
+
+export type SourceState = 'never' | 'running' | 'succeeded' | 'failed' | 'blocked'
+
+export type ChangeAction = 'created' | 'restored' | 'updated' | 'removed'
+
+export interface Change {
+  action: ChangeAction
+  external_id: string
+  title: string
+  from_version: number | null
+  to_version: number | null
+}
+
+export interface SyncRun {
+  id: number
+  trigger: string
+  status: string
+  started_at: string
+  finished_at: string | null
+  pages_seen: number
+  created: number
+  updated: number
+  unchanged: number
+  removed: number
+  chunks_embedded: number
+  chunks_reused: number
+  changes: Change[]
+  message: string | null
+}
+
+export interface Source {
+  id: string
+  name: string
+  state: SourceState
+  pages: number
+  chunks: number
+  last_success_at: string | null
+  last_run: SyncRun | null
+  recent_runs: SyncRun[]
+}
+
+export type Freshness = 'not checked' | 'current' | 'refreshed' | 'removed' | 'unverified'
+
+export interface SearchHit {
+  chunk_id: number
+  source_id: string
+  external_id: string
+  title: string
+  heading: string
+  body: string
+  url: string
+  version: number
+  indexed_at: string
+  score: number
+  vector_rank: number | null
+  keyword_rank: number | null
+  freshness: Freshness
+  checked_at: string | null
+}
+
+export interface SearchResults {
+  query: string
+  fresh: boolean
+  hits: SearchHit[]
+}
