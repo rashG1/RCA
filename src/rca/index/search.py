@@ -32,7 +32,7 @@ WITH vector_hits AS (
     ORDER BY ts_rank_cd(tsv, {_KEYWORDS}) DESC
     LIMIT {_CANDIDATES}
 )
-SELECT c.heading, c.text, d.source_id, d.external_id, d.title, d.url, d.version, d.indexed_at,
+SELECT c.id AS chunk_id, c.heading, c.text, d.source_id, d.external_id, d.title, d.url, d.version, d.indexed_at,
        v.rank AS vector_rank, k.rank AS keyword_rank,
        coalesce(1.0 / ({_RRF_K} + v.rank), 0) + coalesce(1.0 / ({_RRF_K} + k.rank), 0) AS score
 FROM (SELECT id FROM vector_hits UNION SELECT id FROM keyword_hits) AS hit
@@ -48,6 +48,7 @@ LIMIT $4
 
 @dataclass
 class SearchHit:
+    chunk_id: int
     source_id: str
     external_id: str
     title: str
