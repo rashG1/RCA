@@ -29,6 +29,7 @@ class ConfluenceConnector:
         self.display_name = f"Confluence · {', '.join(config.spaces)}"
         self._spaces = config.spaces
         self._base = config.url.rstrip("/")
+        self._api = config.api  # endpoint paths, from rca.yaml
         self._http = httpx.AsyncClient(
             auth=(config.user, config.token.get_secret_value()),
             headers={"Accept": "application/json"},
@@ -42,11 +43,12 @@ class ConfluenceConnector:
     async def list_items(self) -> list[SourceItem]:
         items: list[SourceItem] = []
         for key in self._spaces:
-            found = (await self._get("/api/v2/spaces", {"keys": key}))["results"]
+            found = (await self._get(self._api.spaces, {"keys": key}))["results"]
             if not found:
                 raise SourceUnavailable(f"Space {key} doesn't exist, or this account can't see it")
             space = found[0]
-            pages = await self._get_all(f"/api/v2/spaces/{space['id']}/pages", {"status": "current", "limit": 250})
+            space_pages = self._api.space_pages.format(space_id=space["id"])
+            pages = await self._get_all(space_pages, {"status": "current", "limit": 250})
             by_id = {page["id"]: page for page in pages}
             for page in pages:
                 is_home = page["id"] == space.get("homepageId")
@@ -64,10 +66,12 @@ class ConfluenceConnector:
         return items
 
     async def fetch(self, item: SourceItem) -> SourceDocument | None:
-        page = await self._get(f"/api/v2/pages/{item.external_id}", {"body-format": "storage"}, missing_ok=True)
+        page_path = self._api.page.format(page_id=item.external_id)
+        page = await self._get(page_path, {"body-format": "storage"}, missing_ok=True)
         if page is None or page.get("status") != "current":
             return None
-        labels = await self._get_all(f"/api/v2/pages/{item.external_id}/labels", {"limit": 250}, missing_ok=True)
+        labels_path = self._api.page_labels.format(page_id=item.external_id)
+        labels = await self._get_all(labels_path, {"limit": 250}, missing_ok=True)
         return SourceDocument(
             external_id=page["id"],
             title=page["title"],
@@ -83,7 +87,7 @@ class ConfluenceConnector:
         versions: dict[str, int] = {}
         for start in range(0, len(external_ids), 100):
             batch = external_ids[start : start + 100]
-            pages = await self._get_all("/api/v2/pages", {"id": ",".join(batch), "status": "current", "limit": 250})
+            pages = await self._get_all(self._api.pages, {"id": ",".join(batch), "status": "current", "limit": 250})
             versions.update({page["id"]: page["version"]["number"] for page in pages})
         return versions
 
@@ -115,6 +119,11 @@ class ConfluenceConnector:
                 return None
             if response.status_code == 401:
                 raise SourceUnavailable("Confluence rejected the login. Check ATLASSIAN_EMAIL and ATLASSIAN_TOKEN.")
+            if response.status_code in (404, 410):
+                raise SourceUnavailable(
+                    f"Confluence returned HTTP {response.status_code} for {path}. "
+                    "If Atlassian changed its API, update `api:` for this source in rca.yaml."
+                )
             if response.is_error:
                 raise SourceUnavailable(f"Confluence returned HTTP {response.status_code} for {path}")
             return response.json()

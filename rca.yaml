@@ -13,3 +13,11 @@ sources:
     user: ${secret:ATLASSIAN_EMAIL}
     token: ${secret:ATLASSIAN_TOKEN}
     spaces: [FBZ]
+    # Confluence REST API endpoints, relative to url. If Atlassian moves or versions its API, change them here.
+    # {space_id} and {page_id} are filled in by the connector.
+    api:
+      spaces: /api/v2/spaces
+      space_pages: /api/v2/spaces/{space_id}/pages
+      pages: /api/v2/pages
+      page: /api/v2/pages/{page_id}
+      page_labels: /api/v2/pages/{page_id}/labels
