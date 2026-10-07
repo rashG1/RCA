@@ -7,7 +7,7 @@ changed, and its search box shows what was loaded.
 ## Run it
 
 ```bash
-docker compose up -d postgres         # PostgreSQL 16 + pgvector on 127.0.0.1:55432
+docker compose up -d postgres         # PostgreSQL 16 + pgvector on 127.0.0.1:15432
 ollama pull nomic-embed-text          # embedding model (runs on CPU)
 uv sync                               # Python 3.13 environment
 uv run rca sync                       # load or update every source in rca.yaml
