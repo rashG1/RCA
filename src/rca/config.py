@@ -27,6 +27,16 @@ class LlmConfig(BaseModel):
     query_prefix: str = "search_query: "
 
 
+class ConfluenceApi(BaseModel):
+    """Confluence REST endpoints, relative to the source url. If Atlassian moves its API, change them in rca.yaml."""
+
+    spaces: str = "/api/v2/spaces"
+    space_pages: str = "/api/v2/spaces/{space_id}/pages"
+    pages: str = "/api/v2/pages"
+    page: str = "/api/v2/pages/{page_id}"
+    page_labels: str = "/api/v2/pages/{page_id}/labels"
+
+
 class ConfluenceSourceConfig(BaseModel):
     id: str
     type: Literal["confluence"]
@@ -35,6 +45,7 @@ class ConfluenceSourceConfig(BaseModel):
     token: SecretStr
     spaces: list[str]
     max_removal_ratio: float = 0.5  # a sync that would remove a larger share of pages is blocked
+    api: ConfluenceApi = Field(default_factory=ConfluenceApi)
 
 
 class Settings(BaseModel):
