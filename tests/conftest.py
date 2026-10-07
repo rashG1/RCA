@@ -16,7 +16,7 @@ from rca.db import migrate
 from rca.runtime import Runtime
 from tests.fakes import FakeConfluence, FakeEmbedder
 
-ADMIN_URL = os.environ.get("RCA_TEST_ADMIN_URL", "postgresql://rca:rca@127.0.0.1:55432/rca")
+ADMIN_URL = os.environ.get("RCA_TEST_ADMIN_URL", "postgresql://rca:rca@127.0.0.1:15432/rca")
 TEST_DATABASE = "rca_test"
 
 

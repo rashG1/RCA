@@ -13,7 +13,7 @@ Needs Docker Desktop (running), Ollama and uv.
 
 ```bash
 cp .env.example .env              # fill in CONFLUENCE_URL, ATLASSIAN_EMAIL, ATLASSIAN_TOKEN
-docker compose up -d postgres     # PostgreSQL 16 + pgvector on 127.0.0.1:55432
+docker compose up -d postgres     # PostgreSQL 16 + pgvector on 127.0.0.1:15432
 ollama pull nomic-embed-text      # embedding model
 uv sync                           # Python 3.13 and dependencies
 ```
@@ -47,6 +47,7 @@ referenced as `${secret:NAME}`.
 | Message | Fix |
 |---|---|
 | `PostgreSQL isn't reachable` | Start Docker Desktop, then `docker compose up -d postgres` |
+| `ports are not available … forbidden by its access permissions` | Windows reserved the port. Check `netsh interface ipv4 show excludedportrange protocol=tcp` and pick a free port below 49152 in `compose.yaml` and `.env`. |
 | `Ollama doesn't have nomic-embed-text` | `ollama pull nomic-embed-text` |
 | `llama-server process has terminated … 0xe06d7363` | The GPU can't run the 16-bit model. Keep `embed_on_cpu: true` (the default). |
 | `Confluence rejected the login` | Check `ATLASSIAN_EMAIL` and create a new plain API token |
