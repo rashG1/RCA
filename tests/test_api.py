@@ -1,9 +1,10 @@
-"""The JSON API behind the React dashboard: source status, starting a sync, and search."""
+"""The dashboard's backend: the JSON API (source status, starting a sync, search) and serving the React app."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import httpx
 import pytest
@@ -116,3 +117,18 @@ async def test_search_needs_a_question(client: httpx.AsyncClient) -> None:
 async def test_unknown_source_is_not_found(client: httpx.AsyncClient) -> None:
     assert (await client.get("/api/sources/nope")).status_code == 404
     assert (await client.post("/api/sources/nope/sync")).status_code == 404
+
+
+async def test_serves_the_built_dashboard_next_to_the_api(runtime: Runtime, tmp_path: Path) -> None:
+    (tmp_path / "index.html").write_text('<div id="root"></div>')
+    app = create_app(runtime, static_dir=tmp_path)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        page = await client.get("/")
+        assert page.status_code == 200 and '<div id="root">' in page.text
+        assert (await client.get("/api/sources")).status_code == 200
+
+
+async def test_explains_how_to_build_a_missing_dashboard(runtime: Runtime, tmp_path: Path) -> None:
+    app = create_app(runtime, static_dir=tmp_path)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        assert "npm run build" in (await client.get("/")).text
