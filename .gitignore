@@ -17,6 +17,11 @@ env/
 .env.*
 !.env.example
 
+# Frontend: dependencies and the built dashboard (npm run build writes it into the Python package)
+node_modules/
+src/rca/web/static/
+*.tsbuildinfo
+
 # Local-only working files
 /plan.md
 /examples/
