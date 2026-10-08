@@ -68,8 +68,9 @@ def source_config(fake: FakeConfluence) -> ConfluenceSourceConfig:
 
 @pytest.fixture
 async def connector(source_config: ConfluenceSourceConfig, fake: FakeConfluence) -> AsyncIterator[ConfluenceConnector]:
+    # No RetryTransport here: tests want an immediate, deterministic result. RetryTransport itself is tested in
+    # test_http.py, and test_connectors.py checks that production wiring (make_connector) applies it.
     connector = ConfluenceConnector(source_config, transport=httpx.MockTransport(fake.handle))
-    connector.retry_delay = 0
     yield connector
     await connector.aclose()
 
