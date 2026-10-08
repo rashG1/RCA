@@ -5,7 +5,6 @@ Uses the REST API v2 with an API token (basic auth). Every request is a read.
 
 from __future__ import annotations
 
-import asyncio
 from datetime import datetime
 from typing import Any
 from urllib.parse import urljoin
@@ -16,15 +15,12 @@ from rca.config import ConfluenceSourceConfig
 from rca.connectors.base import SourceDocument, SourceItem, SourceUnavailable
 from rca.connectors.confluence.convert import storage_to_markdown
 
-_RETRY_STATUSES = {429, 500, 502, 503, 504}
-
 
 class ConfluenceConnector:
     source_type = "confluence"
-    retries = 3
-    retry_delay = 1.0  # seconds, doubled on each retry
 
     def __init__(self, config: ConfluenceSourceConfig, transport: httpx.AsyncBaseTransport | None = None) -> None:
+        """`transport` is for tests. In production, `rca.connectors.make_connector` passes a `RetryTransport`."""
         self.source_id = config.id
         self.display_name = f"Confluence · {', '.join(config.spaces)}"
         self._spaces = config.spaces
@@ -102,32 +98,28 @@ class ConfluenceConnector:
         return results
 
     async def _get(self, path: str, params: dict[str, Any] | None = None, *, missing_ok: bool = False) -> Any:
-        """GET with retries. Returns None for 403/404 when missing_ok; raises SourceUnavailable otherwise."""
+        """GET. Returns None for 403/404 when missing_ok; raises SourceUnavailable otherwise.
+
+        In production the transport is a RetryTransport that already retried connection errors and 429/5xx
+        responses, so a result reaching here is either the final answer or a failure worth raising.
+        """
         url = path if path.startswith("http") else self._base + path
-        for attempt in range(self.retries + 1):
-            try:
-                response = await self._http.get(url, params=params)
-            except httpx.TransportError as error:
-                if attempt == self.retries:
-                    raise SourceUnavailable(f"Confluence is unreachable: {error}") from error
-                await asyncio.sleep(self.retry_delay * 2**attempt)
-                continue
-            if response.status_code in _RETRY_STATUSES and attempt < self.retries:
-                await asyncio.sleep(_retry_after(response, self.retry_delay * 2**attempt))
-                continue
-            if response.status_code in (403, 404) and missing_ok:
-                return None
-            if response.status_code == 401:
-                raise SourceUnavailable("Confluence rejected the login. Check ATLASSIAN_EMAIL and ATLASSIAN_TOKEN.")
-            if response.status_code in (404, 410):
-                raise SourceUnavailable(
-                    f"Confluence returned HTTP {response.status_code} for {path}. "
-                    "If Atlassian changed its API, update `api:` for this source in rca.yaml."
-                )
-            if response.is_error:
-                raise SourceUnavailable(f"Confluence returned HTTP {response.status_code} for {path}")
-            return response.json()
-        raise AssertionError("unreachable")
+        try:
+            response = await self._http.get(url, params=params)
+        except httpx.TransportError as error:
+            raise SourceUnavailable(f"Confluence is unreachable: {error}") from error
+        if response.status_code in (403, 404) and missing_ok:
+            return None
+        if response.status_code == 401:
+            raise SourceUnavailable("Confluence rejected the login. Check ATLASSIAN_EMAIL and ATLASSIAN_TOKEN.")
+        if response.status_code in (404, 410):
+            raise SourceUnavailable(
+                f"Confluence returned HTTP {response.status_code} for {path}. "
+                "If Atlassian changed its API, update `api:` for this source in rca.yaml."
+            )
+        if response.is_error:
+            raise SourceUnavailable(f"Confluence returned HTTP {response.status_code} for {path}")
+        return response.json()
 
 
 def _ancestor_titles(page: dict[str, Any], by_id: dict[str, dict[str, Any]], home_id: str | None) -> list[str]:
@@ -143,10 +135,3 @@ def _ancestor_titles(page: dict[str, Any], by_id: dict[str, dict[str, Any]], hom
 
 def _parse_time(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
-
-
-def _retry_after(response: httpx.Response, default: float) -> float:
-    try:
-        return min(float(response.headers.get("Retry-After", default)), 30.0)
-    except ValueError:
-        return default
