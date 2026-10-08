@@ -65,6 +65,7 @@ rca.yaml, .env.example       settings; secrets come from .env
 compose.yaml                 PostgreSQL + pgvector
 src/rca/
   config.py, db.py           settings loader, connection pool
+  http.py                    RetryTransport: shared retry/backoff for every outbound client
   migrations/                numbered .sql files, applied at start-up
   connectors/                one package per source; confluence/README.md explains the loader
   index/                     chunking, embeddings, atomic indexing, hybrid search
@@ -90,6 +91,9 @@ Feature READMEs: `src/rca/connectors/confluence/README.md`, `frontend/README.md`
 - Never commit secrets. Put them in `.env` (gitignored) and reference them as `${secret:NAME}`.
 - Don't hard-code external URLs or API endpoint paths. Put them in `rca.yaml`, with defaults in the settings models
   in `config.py` (see the Confluence source's `api:` block).
+- Don't write a retry loop in a connector or client. Wrap its transport in `http.py`'s `RetryTransport` at the
+  one place it's built for real use (see `make_connector`, `open_runtime`) and leave the class itself unaware of
+  retries, so tests can pass a bare mock transport with no timing to worry about.
 - Frontend:
   - Use React's own `useState` and `useEffect` with `fetch`, and plain CSS. No state, data-fetching or CSS
     libraries.
