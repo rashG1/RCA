@@ -77,7 +77,8 @@ parsing in `client.py` needs updating as well. Run `uv run pytest -m live` to ch
 | Path | Responsibility |
 |---|---|
 | `connectors/base.py` | `Connector` protocol: `list_items`, `fetch`, `current_versions`. Every future source implements it. |
-| `connectors/confluence/client.py` | REST API v2 calls, paging, retries (429/5xx), breadcrumbs |
+| `http.py` | `RetryTransport`: retries connection errors and 429/5xx with backoff. Shared by Confluence and Ollama. |
+| `connectors/confluence/client.py` | REST API v2 calls, paging, breadcrumbs (retries come from `RetryTransport`, wired in by `make_connector`) |
 | `connectors/confluence/convert.py` | Storage XHTML → markdown: code, panels, tables, tasks, links, status |
 | `index/chunking.py`, `index/embed.py` | Heading-based chunks; Ollama embeddings |
 | `index/indexer.py`, `index/search.py` | Atomic page swap with embedding reuse; hybrid search |
