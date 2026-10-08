@@ -13,6 +13,7 @@ from rca.config import Settings, load_settings
 from rca.connectors import make_connector
 from rca.connectors.base import Connector
 from rca.db import open_pool
+from rca.http import RetryTransport
 from rca.index.embed import Embedder, OllamaEmbedder
 from rca.index.search import SearchHit, search
 from rca.status import SourceStatus, source_status
@@ -68,7 +69,7 @@ class Runtime:
 async def open_runtime(settings: Settings | None = None) -> AsyncIterator[Runtime]:
     settings = settings or load_settings()
     pool = await open_pool(settings.database_url)
-    embedder = OllamaEmbedder(settings.llm)
+    embedder = OllamaEmbedder(settings.llm, transport=RetryTransport())
     connectors = {source.id: make_connector(source) for source in settings.sources}
     try:
         yield Runtime(settings, pool, embedder, connectors)

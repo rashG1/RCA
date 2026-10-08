@@ -33,6 +33,7 @@ class OllamaEmbedder:
     batch_size = 32
 
     def __init__(self, config: LlmConfig, transport: httpx.AsyncBaseTransport | None = None) -> None:
+        """`transport` is for tests. In production, `rca.runtime.open_runtime` passes a `RetryTransport`."""
         self.model = config.embed_model
         self._dims = config.embed_dims
         self._document_prefix = config.document_prefix
