@@ -1,4 +1,4 @@
-import type { SearchResults, Source } from './types'
+import type { ExcelLayout, ExcelSourceState, SearchResults, Source, SpecRow, Workbook } from './types'
 
 export function getSources(): Promise<Source[]> {
   return request('/api/sources')
@@ -13,13 +13,59 @@ export function search(query: string, fresh: boolean): Promise<SearchResults> {
   return request(`/api/search?${params}`)
 }
 
+/** An error response. `status` lets the UI treat "sign in again" (409) differently from a transient failure. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message)
+  }
+}
+
 /** Fetch JSON. On an error response, throw the backend's message (FastAPI puts it in `detail`). */
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init)
   if (!response.ok) {
     const body = await response.json().catch(() => null)
     const detail = typeof body?.detail === 'string' ? body.detail : `Request failed with HTTP ${response.status}`
-    throw new Error(detail)
+    throw new ApiError(detail, response.status)
   }
   return response.json()
+}
+
+// --- Excel test specs ---
+
+export function getExcelSources(): Promise<ExcelSourceState[]> {
+  return request('/api/excel')
+}
+
+export function getSignInUrl(sourceId: string): Promise<{ url: string }> {
+  return request(`/api/excel/${sourceId}/sign-in`)
+}
+
+export function getWorkbooks(sourceId: string): Promise<Workbook[]> {
+  return request(`/api/excel/${sourceId}/workbooks`)
+}
+
+/** Remember the chosen workbook and discover its sheet layouts in one step. */
+export function chooseWorkbook(sourceId: string, itemId: string): Promise<ExcelLayout[]> {
+  return request(`/api/excel/${sourceId}/workbook?${new URLSearchParams({ item_id: itemId })}`, { method: 'POST' })
+}
+
+export function saveColumns(
+  sourceId: string,
+  signature: string,
+  selected: string[],
+  idColumn: string | null,
+): Promise<ExcelLayout> {
+  return request(`/api/excel/${sourceId}/layouts/${signature}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ selected, id_column: idColumn }),
+  })
+}
+
+export function lookupSpecs(sourceId: string, testIds: string[]): Promise<SpecRow[]> {
+  return request(`/api/excel/${sourceId}/lookup?${new URLSearchParams({ ids: testIds.join(',') })}`)
 }
