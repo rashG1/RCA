@@ -4,8 +4,8 @@ Instructions for anyone working in this repo, people and coding agents alike. Re
 
 The RCA bot is a self-hosted tool that finds the root cause of E2E test failures from project knowledge.
 Built so far: the **Confluence loader** (syncs Confluence into PostgreSQL with pgvector + full-text search) and
-the **Excel test specs source** (reads E2E specs live from OneDrive through Microsoft Graph), both managed from a
-React dashboard. The full roadmap is in `plan.md`
+the **Excel test specs source** (reads E2E specs live from OneDrive or a local folder), both managed from a React
+dashboard, which also has a page for investigating a pasted test failure. The full roadmap is in `plan.md`
 (local only, not in git).
 
 ## Set up (once)
@@ -31,7 +31,8 @@ Get the Confluence token at https://id.atlassian.com/manage-profile/security/api
 | `uv run rca search "question" [--fresh]` | Show the indexed sections that match. `--fresh` first checks each hit against Confluence. |
 | `uv run rca status` | Last sync result and counts for each source |
 | `uv run rca serve` | Dashboard and API at http://127.0.0.1:8000. Run `npm run build` in `frontend/` after UI changes. |
-| Excel test specs | Set up and used entirely in the dashboard: Connect Microsoft, pick a workbook, choose columns per sheet layout. See `src/rca/sources/excel/README.md`. |
+| Excel test specs | Set up and used entirely in the dashboard: pick a workbook (OneDrive or the source's `local_dir`), choose columns per sheet layout. See `src/rca/sources/excel/README.md`. |
+| Test failure page | The dashboard's second tab: paste a failing test and see its spec row and the product docs it depends on. Ready examples are built in. |
 | `npm run dev` (in `frontend/`) | While changing the UI: live-reloading dashboard at http://127.0.0.1:5173, using `rca serve` for the API |
 
 On the dashboard, each source card shows one of these states:
@@ -73,6 +74,7 @@ src/rca/
   migrations/                numbered .sql files, applied at start-up
   connectors/                indexed sources, synced into Postgres; confluence/README.md explains the loader
   sources/                   live sources, read during an investigation; excel/README.md explains the Excel one
+  failures.py                reads ids out of a pasted failure and gathers both sources' evidence, no LLM
   index/                     chunking, embeddings, atomic indexing, hybrid search
   sync.py                    sync runs, safe removals, freshness refresh
   runtime.py, status.py, cli.py   shared wiring and the `rca` command
@@ -101,6 +103,10 @@ Feature READMEs: `src/rca/connectors/confluence/README.md`, `src/rca/sources/exc
 - Never commit secrets. Put them in `.env` (gitignored) and reference them as `${secret:NAME}`.
 - Don't hard-code external URLs or API endpoint paths. Put them in `rca.yaml`, with defaults in the settings models
   in `config.py` (see the Confluence source's `api:` block).
+- A source that can read from more than one place (like `excel`) hides that behind one small protocol, so the
+  feature logic never branches on storage. See `sources/excel/workbooks.py`.
+- Anything the browser could use to reach the filesystem is bounded by config, never sent by the browser: the
+  dashboard lists a configured folder and resolves names inside it (`local_dir`).
 - Don't write a retry loop in a connector or client. Wrap its transport in `http.py`'s `RetryTransport` at the
   one place it's built for real use (see `make_connector`, `open_runtime`) and leave the class itself unaware of
   retries, so tests can pass a bare mock transport with no timing to worry about.
