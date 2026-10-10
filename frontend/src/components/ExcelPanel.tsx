@@ -8,7 +8,7 @@ import {
   lookupSpecs,
   saveColumns,
 } from '../api/client'
-import type { ExcelSourceState, SpecRow, Workbook } from '../api/types'
+import type { ExcelSourceState, SpecRow, WorkbookChoices, WorkbookStorage } from '../api/types'
 import { timeAgo } from '../utils/timeAgo'
 import { LayoutCard } from './LayoutCard'
 
@@ -90,15 +90,23 @@ function ExcelSourceCard({ source, onChange }: { source: ExcelSourceState; onCha
 
       {source.workbook && (
         <p>
-          <a href={source.workbook.web_url} target="_blank" rel="noopener noreferrer">
-            {source.workbook.name}
-          </a>{' '}
+          {source.workbook.storage === 'onedrive' ? (
+            <a href={source.workbook.web_url} target="_blank" rel="noopener noreferrer">
+              {source.workbook.name}
+            </a>
+          ) : (
+            <strong>{source.workbook.name}</strong>
+          )}{' '}
+          <span className="badge muted">{source.workbook.storage === 'local' ? 'local' : 'OneDrive'}</span>{' '}
           <span className="meta">· edited {timeAgo(source.workbook.last_modified)}</span>
         </p>
       )}
 
       {source.state === 'no workbook' && (
-        <WorkbookPicker sourceId={source.id} onPick={(itemId) => run(() => chooseWorkbook(source.id, itemId))} />
+        <WorkbookPicker
+          source={source}
+          onPick={(itemId, storage) => run(() => chooseWorkbook(source.id, itemId, storage))}
+        />
       )}
 
       {source.layouts.length > 0 && (
@@ -136,28 +144,62 @@ function StateBadge({ state }: { state: ExcelSourceState['state'] }) {
   return <span className={`badge ${tone}`}>{text}</span>
 }
 
-function WorkbookPicker({ sourceId, onPick }: { sourceId: string; onPick: (itemId: string) => void }) {
-  const [workbooks, setWorkbooks] = useState<Workbook[] | null>(null)
+interface PickerProps {
+  source: ExcelSourceState
+  onPick: (itemId: string, storage: WorkbookStorage) => void
+}
+
+/** Workbooks from both places, in one list: OneDrive files and the source's local folder. */
+function WorkbookPicker({ source, onPick }: PickerProps) {
+  const [choices, setChoices] = useState<WorkbookChoices | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [only, setOnly] = useState<WorkbookStorage | 'all'>('all')
 
   useEffect(() => {
-    getWorkbooks(sourceId)
-      .then(setWorkbooks)
+    getWorkbooks(source.id)
+      .then(setChoices)
       .catch((e) => setError(message(e)))
-  }, [sourceId])
+  }, [source.id])
 
   if (error) return <p className="message error">{error}</p>
-  if (workbooks === null) return <p className="muted">Looking for Excel files…</p>
-  if (workbooks.length === 0) return <p className="muted">No .xlsx files found in your OneDrive or shared with you.</p>
+  if (choices === null) return <p className="muted">Looking for Excel files…</p>
+
+  const shown = choices.workbooks.filter((w) => only === 'all' || w.storage === only)
+  const places = [
+    source.onedrive_available && { value: 'onedrive' as const, label: 'OneDrive' },
+    source.local_dir && { value: 'local' as const, label: `Local folder (${source.local_dir})` },
+  ].filter(Boolean) as { value: WorkbookStorage; label: string }[]
+
   return (
-    <ul>
-      {workbooks.map((workbook) => (
-        <li key={workbook.item_id}>
-          <button onClick={() => onPick(workbook.item_id)}>Use</button> {workbook.name}{' '}
-          <span className="meta">edited {timeAgo(workbook.last_modified)}</span>
-        </li>
-      ))}
-    </ul>
+    <>
+      {places.length > 1 && (
+        <p className="search-form">
+          <label>
+            <input type="radio" checked={only === 'all'} onChange={() => setOnly('all')} /> Both
+          </label>
+          {places.map((place) => (
+            <label key={place.value}>
+              <input type="radio" checked={only === place.value} onChange={() => setOnly(place.value)} />{' '}
+              {place.label}
+            </label>
+          ))}
+        </p>
+      )}
+      {choices.onedrive_error && <p className="message warn">OneDrive: {choices.onedrive_error}</p>}
+      {shown.length === 0 ? (
+        <p className="muted">No .xlsx files found{only === 'local' ? ' in the local folder' : ''}.</p>
+      ) : (
+        <ul>
+          {shown.map((workbook) => (
+            <li key={`${workbook.storage}-${workbook.item_id}`}>
+              <button onClick={() => onPick(workbook.item_id, workbook.storage)}>Use</button> {workbook.name}{' '}
+              <span className="badge muted">{workbook.storage === 'local' ? 'local' : 'OneDrive'}</span>{' '}
+              <span className="meta">edited {timeAgo(workbook.last_modified)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   )
 }
 
