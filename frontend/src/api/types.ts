@@ -79,7 +79,8 @@ export interface ExcelLayout {
 }
 
 export interface Workbook {
-  item_id: string
+  storage: WorkbookStorage
+  item_id: string // the Graph item id, or the file name inside the source's local folder
   name: string
   web_url: string
   last_modified: string | null
@@ -91,6 +92,8 @@ export interface ExcelSourceState {
   account: string | null
   workbook: Workbook | null
   layouts: ExcelLayout[]
+  onedrive_available: boolean
+  local_dir: string | null
 }
 
 export interface SpecRow {
@@ -100,4 +103,23 @@ export interface SpecRow {
   markdown: string
   url: string
   checked_at: string
+}
+
+export type WorkbookStorage = 'onedrive' | 'local'
+
+export interface WorkbookChoices {
+  workbooks: Workbook[]
+  onedrive_error: string | null // why the OneDrive half is missing, if it failed
+}
+
+// --- A failing test's evidence ---
+
+export interface FailureEvidence {
+  test_ids: string[]
+  ids_by_kind: Record<string, string[]>
+  query: string
+  spec_rows: SpecRow[] // the test's own specification, from Excel
+  hits: SearchHit[] // the product spec, from the index
+  notes: string[] // why a source contributed nothing, when it didn't
+  gathered_at: string | null
 }
