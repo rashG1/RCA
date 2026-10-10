@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from rca.failures import FailureEvidence
 from rca.index.search import SearchHit
 from rca.sources.excel import ExcelStatus, SpecRow
 from rca.sources.excel.sheets import Layout
@@ -194,4 +195,35 @@ class SpecRowOut(BaseModel):
             markdown=row.markdown,
             url=row.url,
             checked_at=row.checked_at,
+        )
+
+
+class FailureRequest(BaseModel):
+    """A pasted test failure: the report, stack trace or error text, however much of it there is."""
+
+    text: str
+    limit: int = 5
+
+
+class FailureEvidenceOut(BaseModel):
+    """What the deterministic half of an investigation found, before any model is involved."""
+
+    test_ids: list[str]
+    ids_by_kind: dict[str, list[str]]
+    query: str  # what the product docs were searched for
+    spec_rows: list[SpecRowOut]  # the test's own specification, from Excel
+    hits: list[Hit]  # the product spec, from the index
+    notes: list[str]  # why a source contributed nothing, when it didn't
+    gathered_at: datetime | None
+
+    @classmethod
+    def from_evidence(cls, evidence: FailureEvidence) -> FailureEvidenceOut:
+        return cls(
+            test_ids=evidence.test_ids,
+            ids_by_kind=evidence.ids_by_kind,
+            query=evidence.query,
+            spec_rows=[SpecRowOut.from_row(row) for row in evidence.spec_rows],
+            hits=[Hit.from_hit(hit) for hit in evidence.hits],
+            notes=evidence.notes,
+            gathered_at=evidence.gathered_at,
         )

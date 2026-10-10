@@ -16,6 +16,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from rca.failures import gather
 from rca.index.embed import EmbeddingError
 from rca.runtime import Runtime, open_runtime
 from rca.sources.excel import ExcelSource, GraphError
@@ -24,6 +25,8 @@ from rca.web.schemas import (
     ColumnChoice,
     ExcelLayout,
     ExcelSourceState,
+    FailureEvidenceOut,
+    FailureRequest,
     Hit,
     SearchResults,
     Source,
@@ -190,6 +193,12 @@ def create_app(runtime: Runtime | None = None, static_dir: Path = STATIC_DIR) ->
         test_ids = [test_id.strip() for test_id in ids.split(",") if test_id.strip()]
         rows = await _excel_call(excel_source(request, source_id).lookup(test_ids))
         return [SpecRowOut.from_row(row) for row in rows]
+
+    @app.post("/api/failures/evidence")
+    async def failure_evidence(request: Request, failure: FailureRequest) -> FailureEvidenceOut:
+        """Paste a failing test; get its spec row and the product docs it depends on. No model involved."""
+        rt: Runtime = request.app.state.runtime
+        return FailureEvidenceOut.from_evidence(await gather(rt, failure.text, limit=failure.limit))
 
     # Mounted last, so /api routes win over the app's files.
     if (static_dir / "index.html").is_file():
