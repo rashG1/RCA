@@ -6,22 +6,44 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+import secrets
+from collections.abc import AsyncIterator, Awaitable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from rca.index.embed import EmbeddingError
 from rca.runtime import Runtime, open_runtime
+from rca.sources.excel import ExcelSource, GraphError
 from rca.status import SourceStatus
-from rca.web.schemas import Hit, SearchResults, Source
+from rca.web.schemas import (
+    ColumnChoice,
+    ExcelLayout,
+    ExcelSourceState,
+    Hit,
+    SearchResults,
+    Source,
+    SpecRowOut,
+    Workbook,
+)
 
 STATIC_DIR = Path(__file__).parent / "static"
 NOT_BUILT = "The dashboard isn't built yet. Run: cd frontend && npm install && npm run build"
+
+
+async def _excel_call[T](call: Awaitable[T]) -> T:
+    """Run a Graph call, turning its failures into statuses the dashboard can act on.
+
+    409 means "sign in again" — the stored token is spent, so retrying is pointless.
+    """
+    try:
+        return await call
+    except GraphError as failure:
+        raise HTTPException(409 if failure.reconnect else 502, str(failure)) from failure
 
 
 def create_app(runtime: Runtime | None = None, static_dir: Path = STATIC_DIR) -> FastAPI:
@@ -39,6 +61,7 @@ def create_app(runtime: Runtime | None = None, static_dir: Path = STATIC_DIR) ->
     app = FastAPI(title="RCA bot", lifespan=lifespan)
     app.state.runtime = runtime
     app.state.sync_tasks = {}
+    app.state.oauth_states = {}  # one-time state -> source id, so a callback can't be forged or misrouted
 
     async def status_of(request: Request, source_id: str) -> SourceStatus:
         rt: Runtime = request.app.state.runtime
@@ -85,6 +108,79 @@ def create_app(runtime: Runtime | None = None, static_dir: Path = STATIC_DIR) ->
         except EmbeddingError as error:
             raise HTTPException(503, str(error)) from error
         return SearchResults(query=q, fresh=fresh, hits=[Hit.from_hit(hit) for hit in hits])
+
+    # Excel test specs, read live from Microsoft Graph. The dashboard drives sign-in and column choice.
+
+    def excel_source(request: Request, source_id: str) -> ExcelSource:
+        source = request.app.state.runtime.excel.get(source_id)
+        if source is None:
+            raise HTTPException(404, f"No excel source {source_id!r}")
+        return source
+
+    @app.get("/api/excel")
+    async def list_excel_sources(request: Request) -> list[ExcelSourceState]:
+        sources: dict[str, ExcelSource] = request.app.state.runtime.excel
+        states = await asyncio.gather(*(source.status() for source in sources.values()))
+        return [ExcelSourceState.from_status(state) for state in states]
+
+    @app.get("/api/excel/callback")
+    async def finish_sign_in(
+        request: Request, state: str, code: str = "", error_description: str = ""
+    ) -> RedirectResponse:
+        """Where Microsoft sends the user back. One fixed path, so it can be registered in the Azure app."""
+        source_id = request.app.state.oauth_states.pop(state, None)
+        if source_id is None:
+            raise HTTPException(400, "This sign-in link has expired. Start again from the dashboard.")
+        if not code:
+            return RedirectResponse(f"/?excel_error={error_description or 'sign-in was cancelled'}")
+        try:
+            await excel_source(request, source_id).graph.connect(code)
+        except GraphError as failure:
+            return RedirectResponse(f"/?excel_error={failure}")
+        return RedirectResponse("/?excel=connected")
+
+    @app.get("/api/excel/{source_id}/sign-in")
+    async def start_sign_in(request: Request, source_id: str) -> dict[str, str]:
+        """The Microsoft sign-in URL for the dashboard to send the browser to."""
+        state = secrets.token_urlsafe(16)
+        request.app.state.oauth_states[state] = source_id
+        return {"url": excel_source(request, source_id).graph.authorize_url(state)}
+
+    @app.get("/api/excel/{source_id}/workbooks")
+    async def list_workbooks(request: Request, source_id: str, q: str = ".xlsx") -> list[Workbook]:
+        items = await _excel_call(excel_source(request, source_id).graph.search_workbooks(q))
+        return [Workbook.from_item(item) for item in items]
+
+    @app.post("/api/excel/{source_id}/workbook")
+    async def choose_workbook(request: Request, source_id: str, item_id: Annotated[str, Query()]) -> list[ExcelLayout]:
+        """Remember the workbook and discover its sheet layouts in one step."""
+        layouts = await _excel_call(excel_source(request, source_id).pick_workbook(item_id))
+        return [ExcelLayout.from_layout(layout) for layout in layouts]
+
+    @app.post("/api/excel/{source_id}/discover")
+    async def rediscover(request: Request, source_id: str) -> list[ExcelLayout]:
+        layouts = await _excel_call(excel_source(request, source_id).discover())
+        return [ExcelLayout.from_layout(layout) for layout in layouts]
+
+    @app.put("/api/excel/{source_id}/layouts/{signature}")
+    async def choose_columns(request: Request, source_id: str, signature: str, choice: ColumnChoice) -> ExcelLayout:
+        source = excel_source(request, source_id)
+        try:
+            layout = await source.save_columns(signature, choice.selected, choice.id_column)
+        except LookupError as missing:
+            raise HTTPException(404, str(missing)) from missing
+        except ValueError as invalid:
+            raise HTTPException(422, str(invalid)) from invalid
+        return ExcelLayout.from_layout(layout)
+
+    @app.get("/api/excel/{source_id}/lookup")
+    async def lookup_specs(
+        request: Request, source_id: str, ids: Annotated[str, Query(min_length=1)]
+    ) -> list[SpecRowOut]:
+        """The spec rows for these test ids, read live. Comma-separated, as a failing test run would give them."""
+        test_ids = [test_id.strip() for test_id in ids.split(",") if test_id.strip()]
+        rows = await _excel_call(excel_source(request, source_id).lookup(test_ids))
+        return [SpecRowOut.from_row(row) for row in rows]
 
     # Mounted last, so /api routes win over the app's files.
     if (static_dir / "index.html").is_file():

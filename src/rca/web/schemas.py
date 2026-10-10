@@ -8,6 +8,9 @@ from typing import Literal
 from pydantic import BaseModel
 
 from rca.index.search import SearchHit
+from rca.sources.excel import ExcelStatus, SpecRow
+from rca.sources.excel.graph import DriveItem
+from rca.sources.excel.sheets import Layout
 from rca.status import SourceStatus
 
 
@@ -100,3 +103,77 @@ class SearchResults(BaseModel):
     query: str
     fresh: bool
     hits: list[Hit]
+
+
+class ExcelLayout(BaseModel):
+    signature: str
+    sheets: list[str]  # every sheet sharing this column layout
+    headers: list[str]
+    selected: list[str]
+    id_column: str | None
+    configured: bool
+
+    @classmethod
+    def from_layout(cls, layout: Layout) -> ExcelLayout:
+        return cls(
+            signature=layout.signature,
+            sheets=layout.sheets,
+            headers=layout.headers,
+            selected=layout.selected,
+            id_column=layout.id_column,
+            configured=layout.configured,
+        )
+
+
+class Workbook(BaseModel):
+    item_id: str
+    name: str
+    web_url: str
+    last_modified: datetime | None
+
+    @classmethod
+    def from_item(cls, item: DriveItem) -> Workbook:
+        return cls(item_id=item.item_id, name=item.name, web_url=item.web_url, last_modified=item.last_modified)
+
+
+class ExcelSourceState(BaseModel):
+    id: str
+    state: Literal["not connected", "no workbook", "needs columns", "ready"]
+    account: str | None
+    workbook: Workbook | None
+    layouts: list[ExcelLayout]
+
+    @classmethod
+    def from_status(cls, status: ExcelStatus) -> ExcelSourceState:
+        return cls(
+            id=status.source_id,
+            state=status.state,  # type: ignore[arg-type]
+            account=status.account,
+            workbook=Workbook.from_item(status.workbook) if status.workbook else None,
+            layouts=[ExcelLayout.from_layout(layout) for layout in status.layouts],
+        )
+
+
+class ColumnChoice(BaseModel):
+    selected: list[str]
+    id_column: str | None
+
+
+class SpecRowOut(BaseModel):
+    test_id: str
+    sheet: str
+    row: int
+    markdown: str
+    url: str
+    checked_at: datetime
+
+    @classmethod
+    def from_row(cls, row: SpecRow) -> SpecRowOut:
+        return cls(
+            test_id=row.test_id,
+            sheet=row.sheet,
+            row=row.row,
+            markdown=row.markdown,
+            url=row.url,
+            checked_at=row.checked_at,
+        )

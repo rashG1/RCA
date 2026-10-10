@@ -198,8 +198,10 @@ class Graph:
             raise GraphError(f"Microsoft's sign-in service is unreachable: {error}") from error
         if response.is_error:
             detail = response.json().get("error_description", response.text[:200]) if response.content else ""
-            # A rejected grant means the stored token is spent or revoked; only a fresh sign-in fixes it.
-            raise GraphError(f"Microsoft sign-in failed: {detail}", reconnect=grant["grant_type"] == "refresh_token")
+            # A rejected refresh means the stored token is spent or revoked; only a fresh sign-in fixes it.
+            expired = grant["grant_type"] == "refresh_token"
+            hint = " Connect the account again." if expired else ""
+            raise GraphError(f"Microsoft sign-in failed: {detail}.{hint}", reconnect=expired)
         return response.json()
 
     def _use_token(self, tokens: dict[str, Any]) -> None:
