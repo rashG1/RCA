@@ -26,6 +26,8 @@ sources:
   # and which columns to read are chosen in the dashboard. Needs the app credentials in .env (see .env.example).
   - id: excel_specs
     type: excel
+    # A folder the dashboard may list and read spreadsheets from, alongside OneDrive.
+    local_dir: examples/freebyzone/excel
     tenant: ${secret:MS_TENANT}
     client_id: ${secret:MS_CLIENT_ID}
     redirect_uri: ${secret:MS_REDIRECT_URI}
