@@ -1,4 +1,8 @@
-"""Source connectors. make_connector builds the right one for a source in rca.yaml."""
+"""Source connectors. make_connector builds the right one for an indexed source in rca.yaml.
+
+Live-only sources (`excel`) aren't connectors: they're queried during an investigation, never synced into the
+index, so they're built separately in `rca.runtime`.
+"""
 
 from __future__ import annotations
 

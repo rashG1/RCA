@@ -4,18 +4,19 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 import asyncpg
 
-from rca.config import Settings, load_settings
+from rca.config import ConfluenceSourceConfig, ExcelSourceConfig, Settings, load_settings
 from rca.connectors import make_connector
 from rca.connectors.base import Connector
 from rca.db import open_pool
 from rca.http import RetryTransport
 from rca.index.embed import Embedder, OllamaEmbedder
 from rca.index.search import SearchHit, search
+from rca.sources.excel import ExcelSource
 from rca.status import SourceStatus, source_status
 from rca.sync import SyncResult, refresh_if_changed, sync_source
 
@@ -25,7 +26,8 @@ class Runtime:
     settings: Settings
     pool: asyncpg.Pool
     embedder: Embedder
-    connectors: dict[str, Connector]
+    connectors: dict[str, Connector]  # indexed sources, synced into Postgres
+    excel: dict[str, ExcelSource] = field(default_factory=dict)  # live sources, read during an investigation
 
     async def sync(self, source_id: str, *, trigger: str, allow_mass_removal: bool = False) -> SyncResult:
         return await sync_source(
@@ -33,7 +35,7 @@ class Runtime:
             self.connectors[source_id],
             self.embedder,
             trigger=trigger,
-            max_removal_ratio=self.settings.source(source_id).max_removal_ratio,
+            max_removal_ratio=self.settings.source(source_id, ConfluenceSourceConfig).max_removal_ratio,
             allow_mass_removal=allow_mass_removal,
         )
 
@@ -70,11 +72,15 @@ async def open_runtime(settings: Settings | None = None) -> AsyncIterator[Runtim
     settings = settings or load_settings()
     pool = await open_pool(settings.database_url)
     embedder = OllamaEmbedder(settings.llm, transport=RetryTransport())
-    connectors = {source.id: make_connector(source) for source in settings.sources}
+    connectors = {source.id: make_connector(source) for source in settings.sources_of(ConfluenceSourceConfig)}
+    excel = {
+        source.id: ExcelSource(source, pool, transport=RetryTransport())
+        for source in settings.sources_of(ExcelSourceConfig)
+    }
     try:
-        yield Runtime(settings, pool, embedder, connectors)
+        yield Runtime(settings, pool, embedder, connectors, excel)
     finally:
-        for connector in connectors.values():
-            await connector.aclose()
+        for closeable in (*connectors.values(), *excel.values()):
+            await closeable.aclose()
         await embedder.aclose()
         await pool.close()
