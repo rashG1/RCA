@@ -289,7 +289,7 @@ async def local_excel(local_config: ExcelSourceConfig, pool: asyncpg.Pool) -> As
 def write_workbook(folder: Path, name: str = "specs.xlsx") -> Path:
     """A two-layout workbook on disk, mirroring what the OneDrive fake serves."""
     book = Workbook()
-    book.remove(book.active)
+    del book[book.sheetnames[0]]  # drop the default sheet a new workbook starts with
     specs = book.create_sheet("Login")
     specs.append(["Test ID", "Scenario", "Steps"])
     specs.append(["E2E-AUTH-01", "Sign up and verify", "Open /signup, submit, click the email link"])
