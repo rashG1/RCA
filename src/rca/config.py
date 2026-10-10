@@ -66,11 +66,18 @@ class GraphApi(BaseModel):
 
 
 class ExcelSourceConfig(BaseModel):
-    """An Excel workbook in OneDrive/SharePoint, read live. The workbook and columns are chosen in the dashboard."""
+    """Excel test specs, read live. Which workbook and which columns are chosen in the dashboard.
+
+    A workbook can come from OneDrive (needs the Graph app credentials below) or from `local_dir`. Configure
+    either or both; the dashboard offers whichever are available.
+    """
 
     id: str
     type: Literal["excel"]
-    client_id: str
+    # A folder the dashboard may list and read spreadsheets from. The browser never sends a path of its own, so
+    # nothing outside this folder can be read.
+    local_dir: Path | None = None
+    client_id: str | None = None
     # Only a confidential client (Azure "Web" platform) has one. A public client ("Mobile and desktop
     # applications", the only platform that allows an http loopback redirect) uses PKCE instead.
     client_secret: SecretStr | None = None
