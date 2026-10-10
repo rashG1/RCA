@@ -3,8 +3,9 @@
 Instructions for anyone working in this repo, people and coding agents alike. Read this first.
 
 The RCA bot is a self-hosted tool that finds the root cause of E2E test failures from project knowledge.
-Built so far: the **Confluence loader**. It syncs Confluence into PostgreSQL (pgvector + full-text search) and has
-a React dashboard that shows the sync status and lets you search what was loaded. The full roadmap is in `plan.md`
+Built so far: the **Confluence loader** (syncs Confluence into PostgreSQL with pgvector + full-text search) and
+the **Excel test specs source** (reads E2E specs live from OneDrive through Microsoft Graph), both managed from a
+React dashboard. The full roadmap is in `plan.md`
 (local only, not in git).
 
 ## Set up (once)
@@ -30,6 +31,7 @@ Get the Confluence token at https://id.atlassian.com/manage-profile/security/api
 | `uv run rca search "question" [--fresh]` | Show the indexed sections that match. `--fresh` first checks each hit against Confluence. |
 | `uv run rca status` | Last sync result and counts for each source |
 | `uv run rca serve` | Dashboard and API at http://127.0.0.1:8000. Run `npm run build` in `frontend/` after UI changes. |
+| Excel test specs | Set up and used entirely in the dashboard: Connect Microsoft, pick a workbook, choose columns per sheet layout. See `src/rca/sources/excel/README.md`. |
 | `npm run dev` (in `frontend/`) | While changing the UI: live-reloading dashboard at http://127.0.0.1:5173, using `rca serve` for the API |
 
 On the dashboard, each source card shows one of these states:
@@ -57,6 +59,8 @@ there, never in code.
 | Everything is slow on Windows | Use `127.0.0.1`, never `localhost` (IPv6 fallback costs about 2 s per connection) |
 | `The dashboard isn't built yet` | `cd frontend && npm install && npm run build` |
 | `Confluence returned HTTP 404/410 … update api: … in rca.yaml` | Atlassian moved an endpoint. Check its developer changelog and update the paths under `api:` in `rca.yaml`. |
+| `Secret MS_CLIENT_ID is not set` | The excel source is uncommented in `rca.yaml` but `.env` has no app credentials. Register the free app (`src/rca/sources/excel/README.md`) or comment the source out again. |
+| Excel card says `Connect the account again` | The stored refresh token expired or was revoked (about 90 days idle, or after a password change). Click **Connect Microsoft**. |
 
 ## Repo map
 
@@ -67,7 +71,8 @@ src/rca/
   config.py, db.py           settings loader, connection pool
   http.py                    RetryTransport: shared retry/backoff for every outbound client
   migrations/                numbered .sql files, applied at start-up
-  connectors/                one package per source; confluence/README.md explains the loader
+  connectors/                indexed sources, synced into Postgres; confluence/README.md explains the loader
+  sources/                   live sources, read during an investigation; excel/README.md explains the Excel one
   index/                     chunking, embeddings, atomic indexing, hybrid search
   sync.py                    sync runs, safe removals, freshness refresh
   runtime.py, status.py, cli.py   shared wiring and the `rca` command
@@ -77,7 +82,8 @@ frontend/                    React dashboard (Vite + TypeScript); builds into sr
 my-workspace/                dated work notes: one folder per connector or feature, one file per day
 ```
 
-Feature READMEs: `src/rca/connectors/confluence/README.md`, `frontend/README.md`.
+Feature READMEs: `src/rca/connectors/confluence/README.md`, `src/rca/sources/excel/README.md`,
+`frontend/README.md`.
 
 ## Working rules
 
@@ -85,7 +91,11 @@ Feature READMEs: `src/rca/connectors/confluence/README.md`, `frontend/README.md`
 - Keep it simple: functions, dataclasses, and plain SQL through asyncpg. No ORM, and no new framework or layer
   without a clear need. One module per job.
 - Match the surrounding code: type hints, short docstrings that say *why*, the same naming.
-- To add a new source, implement `Connector` in `connectors/base.py`. Sync, indexing and search stay generic.
+- To add a source that should be **indexed**, implement `Connector` in `connectors/base.py`; sync, indexing and
+  search stay generic. A source that's only read **live** during an investigation (like `excel`) isn't a connector:
+  it goes in `sources/` and is held separately on `Runtime`, so the sync machinery never sees it.
+- `sources` in `rca.yaml` is a discriminated union on `type`. Get one with `settings.source(id, TheConfigType)` or
+  all of a kind with `settings.sources_of(TheConfigType)`, so the result is typed and checked.
 - To change the schema, add a new numbered file in `src/rca/migrations/`. Never edit a migration that has already
   run.
 - Never commit secrets. Put them in `.env` (gitignored) and reference them as `${secret:NAME}`.
