@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import os
+from collections.abc import AsyncIterator
+from pathlib import Path
+
 import asyncpg
 import httpx
 import pytest
+from openpyxl import Workbook, load_workbook
 from pydantic import SecretStr
 
 from rca.config import ExcelSourceConfig
@@ -263,3 +268,116 @@ async def test_lookup_before_a_workbook_is_picked_says_so(excel: ExcelSource) ->
     await connect_account(excel)
     with pytest.raises(GraphError, match="No workbook chosen"):
         await excel.lookup(["E2E-FRB-04"])
+
+
+# --- Local workbooks, as an alternative to OneDrive ---
+
+
+@pytest.fixture
+def local_config(tmp_path: Path, excel_config: ExcelSourceConfig) -> ExcelSourceConfig:
+    """A source with only a local folder: no Graph credentials at all."""
+    return excel_config.model_copy(update={"local_dir": tmp_path, "client_id": None})
+
+
+@pytest.fixture
+async def local_excel(local_config: ExcelSourceConfig, pool: asyncpg.Pool) -> AsyncIterator[ExcelSource]:
+    source = ExcelSource(local_config, pool)
+    yield source
+    await source.aclose()
+
+
+def write_workbook(folder: Path, name: str = "specs.xlsx") -> Path:
+    """A two-layout workbook on disk, mirroring what the OneDrive fake serves."""
+    book = Workbook()
+    book.remove(book.active)
+    specs = book.create_sheet("Login")
+    specs.append(["Test ID", "Scenario", "Steps"])
+    specs.append(["E2E-AUTH-01", "Sign up and verify", "Open /signup, submit, click the email link"])
+    admin = book.create_sheet("Admin_01")
+    admin.append(["TC_ID", "Description"])
+    admin.append(["ADM-1", "Moderator hides a listing"])
+    path = folder / name
+    book.save(path)
+    return path
+
+
+async def configure_local(excel: ExcelSource) -> ExcelSource:
+    await excel.pick_workbook("specs.xlsx", storage="local")
+    specs = next(layout for layout in await excel.layouts() if "Test ID" in layout.headers)
+    await excel.save_columns(specs.signature, ["Test ID", "Scenario", "Steps"], "Test ID")
+    return excel
+
+
+async def test_a_local_folder_needs_no_sign_in(local_excel: ExcelSource, tmp_path: Path) -> None:
+    write_workbook(tmp_path)
+    status = await local_excel.status()
+    assert status.state == "no workbook"  # not "not connected": a local file needs no account
+    assert status.local_dir == str(tmp_path) and status.onedrive_available is False
+
+
+async def test_the_picker_lists_local_spreadsheets(local_excel: ExcelSource, tmp_path: Path) -> None:
+    write_workbook(tmp_path)
+    (tmp_path / "notes.docx").write_text("not a spreadsheet")
+    (tmp_path / "~$specs.xlsx").write_text("an Excel lock file")
+    refs, failure = await local_excel.available_workbooks()
+    assert [(ref.name, ref.storage) for ref in refs] == [("specs.xlsx", "local")]
+    assert failure is None
+
+
+async def test_a_local_workbook_is_grouped_and_looked_up(local_excel: ExcelSource, tmp_path: Path) -> None:
+    write_workbook(tmp_path)
+    await configure_local(local_excel)
+    assert (await local_excel.status()).state == "ready"
+    rows = await local_excel.lookup(["E2E-AUTH-01"])
+    assert [(row.test_id, row.sheet, row.row) for row in rows] == [("E2E-AUTH-01", "Login", 2)]
+    assert "**Scenario:** Sign up and verify" in rows[0].markdown
+
+
+async def test_editing_a_local_workbook_is_picked_up(local_excel: ExcelSource, tmp_path: Path) -> None:
+    path = write_workbook(tmp_path)
+    await configure_local(local_excel)
+    await local_excel.lookup(["E2E-AUTH-01"])
+
+    book = load_workbook(path)
+    book["Login"].cell(row=2, column=2, value="Sign up and verify (updated)")
+    book.save(path)
+    os.utime(path, (path.stat().st_atime, path.stat().st_mtime + 10))  # a later write, without waiting for the clock
+
+    rows = await local_excel.lookup(["E2E-AUTH-01"])
+    assert "updated" in rows[0].markdown
+
+
+async def test_a_file_outside_the_folder_is_refused(local_excel: ExcelSource, tmp_path: Path) -> None:
+    write_workbook(tmp_path)
+    with pytest.raises(GraphError, match="isn't a spreadsheet"):
+        await local_excel.pick_workbook("../../../secrets.xlsx", storage="local")
+
+
+async def test_a_local_only_source_offers_no_onedrive(local_excel: ExcelSource, tmp_path: Path) -> None:
+    write_workbook(tmp_path)
+    refs, failure = await local_excel.available_workbooks()
+    assert failure is None  # no credentials configured, so nothing to report as broken
+    assert all(ref.storage == "local" for ref in refs)
+
+
+async def test_both_storages_appear_together(excel: ExcelSource, tmp_path: Path) -> None:
+    """A source with credentials and a folder offers both, so the dashboard can show one list."""
+    write_workbook(tmp_path)
+    excel._config = excel._config.model_copy(update={"local_dir": tmp_path})
+    await connect_account(excel)
+    refs, failure = await excel.available_workbooks()
+    assert sorted({ref.storage for ref in refs}) == ["local", "onedrive"]
+    assert failure is None
+
+
+async def test_local_files_still_listed_when_onedrive_fails(
+    excel: ExcelSource, tmp_path: Path, graph: FakeGraph
+) -> None:
+    """Graph being down must not hide the local files; the dashboard shows both the list and the reason."""
+    write_workbook(tmp_path)
+    excel._config = excel._config.model_copy(update={"local_dir": tmp_path})
+    await connect_account(excel)
+    graph.offline = True
+    refs, failure = await excel.available_workbooks()
+    assert [ref.storage for ref in refs] == ["local"]
+    assert failure is not None and "unreachable" in failure
