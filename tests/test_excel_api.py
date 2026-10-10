@@ -83,8 +83,9 @@ async def test_a_cancelled_sign_in_comes_back_with_the_reason(client: httpx.Asyn
 
 async def test_the_workbook_picker_lists_files(client: httpx.AsyncClient, app: FastAPI) -> None:
     await sign_in(client, app)
-    workbooks = (await client.get("/api/excel/excel_specs/workbooks")).json()
-    assert [w["name"] for w in workbooks] == ["E2E Test Specs.xlsx"]
+    choices = (await client.get("/api/excel/excel_specs/workbooks")).json()
+    assert [(w["name"], w["storage"]) for w in choices["workbooks"]] == [("E2E Test Specs.xlsx", "onedrive")]
+    assert choices["onedrive_error"] is None
 
 
 async def test_choosing_a_workbook_returns_grouped_layouts(client: httpx.AsyncClient, app: FastAPI) -> None:
