@@ -92,10 +92,26 @@ class ExcelSourceConfig(BaseModel):
 SourceConfig = Annotated[ConfluenceSourceConfig | ExcelSourceConfig, Field(discriminator="type")]
 
 
+class LinkPatterns(BaseModel):
+    """Regexes for the ids a project puts in its tests, specs and tickets.
+
+    They're what ties a failing test to whatever documents it: the same id appears in the test, in the
+    spreadsheet row and in the wiki page. Every team numbers things differently, so these are config.
+    """
+
+    # The lookarounds stop a pattern matching inside a longer id: without them, "jira" would find "FRB-04"
+    # inside "E2E-FRB-04".
+    test_case: str = r"(?<![\w-])E2E-[A-Z]+-\d+(?![\w-])"  # TestRail: r"(?<![\w-])C\d+(?![\w-])"
+    requirement: str = r"(?<![\w-])FR-[A-Z]+-\d+(?![\w-])"
+    rule: str = r"(?<![\w-])BR-\d+(?![\w-])"
+    jira: str = r"(?<![\w-])[A-Z][A-Z0-9]+-\d+(?![\w-])"
+
+
 class Settings(BaseModel):
     project: str
     database_url: str
     llm: LlmConfig = Field(default_factory=LlmConfig)
+    links: LinkPatterns = Field(default_factory=LinkPatterns)
     sources: list[SourceConfig] = Field(default_factory=list)
 
     def source(self, source_id: str, expect: type[_S]) -> _S:
