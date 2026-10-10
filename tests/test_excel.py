@@ -127,10 +127,29 @@ async def test_using_the_source_before_connecting_says_so(excel: ExcelSource) ->
 # --- Picking a workbook and discovering layouts ---
 
 
-async def test_the_workbook_picker_lists_excel_files(excel: ExcelSource) -> None:
+async def test_the_workbook_picker_lists_excel_files_and_skips_other_types(excel: ExcelSource) -> None:
     await connect_account(excel)
     items = await excel.graph.search_workbooks()
-    assert [item.name for item in items] == ["E2E Test Specs.xlsx"]
+    assert [item.name for item in items] == ["E2E Test Specs.xlsx"]  # the .docx is left out, duplicates merged
+
+
+async def test_the_picker_finds_a_file_missing_from_the_recent_listing(excel: ExcelSource, graph: FakeGraph) -> None:
+    """A just-uploaded file can be absent from `recent`, so the drive's own contents are listed too."""
+    await connect_account(excel)
+    graph.recent_fails = True
+    assert [item.name for item in await excel.graph.search_workbooks()] == ["E2E Test Specs.xlsx"]
+
+
+async def test_the_picker_can_filter_by_name(excel: ExcelSource) -> None:
+    await connect_account(excel)
+    assert len(await excel.graph.search_workbooks("E2E")) == 1
+    assert await excel.graph.search_workbooks("nothing matches this") == []
+
+
+async def test_a_blank_display_name_falls_back_to_the_address(excel: ExcelSource, graph: FakeGraph) -> None:
+    """Some personal accounts have no display name set; storing whitespace would show an empty card."""
+    graph.account = " "
+    assert await connect_account(excel) == "bot@example.com"
 
 
 async def test_the_picker_still_works_when_shared_files_are_unavailable(excel: ExcelSource, graph: FakeGraph) -> None:

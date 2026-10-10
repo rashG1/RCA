@@ -42,6 +42,7 @@ class FakeGraph:
         self.refresh_fails = False  # the stored sign-in is spent: only a fresh sign-in helps
         self.offline = False
         self.shared_fails = False  # sharedWithMe unavailable, own drive still fine
+        self.recent_fails = False  # a just-uploaded file missing from the recent listing
 
     # --- Setting up a workbook ---
 
@@ -105,9 +106,11 @@ class FakeGraph:
 
     def _get(self, path: str) -> httpx.Response:
         if path == "/me":
-            return _json({"displayName": self.account})
-        if path.startswith("/me/drive/root/search"):
-            return _json({"value": [self._item()]})
+            return _json({"displayName": self.account, "userPrincipalName": "bot@example.com"})
+        if path == "/me/drive/recent":
+            return _json({"value": [] if self.recent_fails else [self._item()]})
+        if path == "/me/drive/root/children":
+            return _json({"value": [self._item(), {**self._item(), "id": "01DOC", "name": "Notes.docx"}]})
         if path == "/me/drive/sharedWithMe":
             if self.shared_fails:
                 return httpx.Response(403)
