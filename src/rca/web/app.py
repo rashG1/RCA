@@ -61,7 +61,7 @@ def create_app(runtime: Runtime | None = None, static_dir: Path = STATIC_DIR) ->
     app = FastAPI(title="RCA bot", lifespan=lifespan)
     app.state.runtime = runtime
     app.state.sync_tasks = {}
-    app.state.oauth_states = {}  # one-time state -> source id, so a callback can't be forged or misrouted
+    app.state.oauth_states = {}  # one-time state -> (source id, PKCE verifier); a callback can't be forged
 
     async def status_of(request: Request, source_id: str) -> SourceStatus:
         rt: Runtime = request.app.state.runtime
@@ -128,13 +128,14 @@ def create_app(runtime: Runtime | None = None, static_dir: Path = STATIC_DIR) ->
         request: Request, state: str, code: str = "", error_description: str = ""
     ) -> RedirectResponse:
         """Where Microsoft sends the user back. One fixed path, so it can be registered in the Azure app."""
-        source_id = request.app.state.oauth_states.pop(state, None)
-        if source_id is None:
+        pending = request.app.state.oauth_states.pop(state, None)
+        if pending is None:
             raise HTTPException(400, "This sign-in link has expired. Start again from the dashboard.")
+        source_id, verifier = pending
         if not code:
             return RedirectResponse(f"/?excel_error={error_description or 'sign-in was cancelled'}")
         try:
-            await excel_source(request, source_id).graph.connect(code)
+            await excel_source(request, source_id).graph.connect(code, verifier)
         except GraphError as failure:
             return RedirectResponse(f"/?excel_error={failure}")
         return RedirectResponse("/?excel=connected")
@@ -143,8 +144,9 @@ def create_app(runtime: Runtime | None = None, static_dir: Path = STATIC_DIR) ->
     async def start_sign_in(request: Request, source_id: str) -> dict[str, str]:
         """The Microsoft sign-in URL for the dashboard to send the browser to."""
         state = secrets.token_urlsafe(16)
-        request.app.state.oauth_states[state] = source_id
-        return {"url": excel_source(request, source_id).graph.authorize_url(state)}
+        url, verifier = excel_source(request, source_id).graph.authorize_url(state)
+        request.app.state.oauth_states[state] = (source_id, verifier)
+        return {"url": url}
 
     @app.get("/api/excel/{source_id}/workbooks")
     async def list_workbooks(request: Request, source_id: str, q: str = ".xlsx") -> list[Workbook]:

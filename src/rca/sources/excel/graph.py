@@ -8,6 +8,9 @@ memory until they expire.
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
+import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -59,7 +62,10 @@ class Graph:
 
     # --- Sign-in, driven by the dashboard ---
 
-    def authorize_url(self, state: str) -> str:
+    def authorize_url(self, state: str) -> tuple[str, str]:
+        """The Microsoft sign-in URL, and the PKCE verifier to pass back to `connect` after the redirect."""
+        verifier = secrets.token_urlsafe(64)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
         query = urlencode(
             {
                 "client_id": self._config.client_id,
@@ -68,13 +74,17 @@ class Graph:
                 "response_mode": "query",
                 "scope": " ".join(self._config.scopes),
                 "state": state,
+                # PKCE. A public client has no secret to prove itself with, so it proves it started this sign-in
+                # by sending the verifier behind this hash when it redeems the code.
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
             }
         )
-        return f"{self._api.authorize.format(tenant=self._config.tenant)}?{query}"
+        return f"{self._api.authorize.format(tenant=self._config.tenant)}?{query}", verifier
 
-    async def connect(self, code: str) -> str:
+    async def connect(self, code: str, verifier: str) -> str:
         """Swap the sign-in code for a refresh token, store it, and return the account's display name."""
-        tokens = await self._post_token({"grant_type": "authorization_code", "code": code})
+        tokens = await self._post_token({"grant_type": "authorization_code", "code": code, "code_verifier": verifier})
         refresh_token = tokens.get("refresh_token")
         if not refresh_token:
             raise GraphError("Microsoft didn't return a refresh token. Is the 'offline_access' scope granted?")
@@ -186,11 +196,14 @@ class Graph:
     async def _post_token(self, grant: dict[str, str]) -> dict[str, Any]:
         form = {
             "client_id": self._config.client_id,
-            "client_secret": self._config.client_secret.get_secret_value(),
             "redirect_uri": self._config.redirect_uri,
             "scope": " ".join(self._config.scopes),
             **grant,
         }
+        # A confidential client (Web platform) proves itself with a secret; a public client (Mobile and desktop
+        # platform, the only one that allows an http loopback redirect) proves itself with PKCE instead.
+        if self._config.client_secret is not None:
+            form["client_secret"] = self._config.client_secret.get_secret_value()
         url = self._api.token.format(tenant=self._config.tenant)
         try:
             response = await self._http.post(url, data=form)

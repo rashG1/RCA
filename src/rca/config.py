@@ -70,8 +70,10 @@ class ExcelSourceConfig(BaseModel):
     id: str
     type: Literal["excel"]
     client_id: str
-    client_secret: SecretStr
-    redirect_uri: str = "http://127.0.0.1:8000/api/excel/callback"
+    # Only a confidential client (Azure "Web" platform) has one. A public client ("Mobile and desktop
+    # applications", the only platform that allows an http loopback redirect) uses PKCE instead.
+    client_secret: SecretStr | None = None
+    redirect_uri: str = "http://localhost:8000/api/excel/callback"
     tenant: str = "common"  # 'common' covers personal and work accounts; 'consumers' is personal only
     scopes: list[str] = Field(default_factory=lambda: ["offline_access", "Files.Read.All", "User.Read"])
     header_row: int = 1  # the row holding column names
