@@ -15,7 +15,7 @@ registration**:
 | Field | Value |
 |---|---|
 | Supported account types | *Personal Microsoft accounts only* (or the option that includes them) |
-| Redirect URI | type **Web**, value `http://127.0.0.1:8000/api/excel/callback` |
+| Redirect URI | type **Web**, value `http://localhost:8000/api/excel/callback` |
 | Certificates & secrets | **New client secret** → copy the value |
 | API permissions | Microsoft Graph → **Delegated** → `Files.Read.All`, `offline_access`, `User.Read` |
 

@@ -23,11 +23,10 @@ sources:
       page_labels: /api/v2/pages/{page_id}/labels
 
   # Excel test specs in OneDrive, read live through Microsoft Graph. Only the connection lives here: the workbook
-  # and which columns to read are chosen in the dashboard. Uncomment once MS_CLIENT_ID and MS_CLIENT_SECRET are
-  # in .env (see .env.example for how to register the free app).
-  # - id: excel_specs
-  #   type: excel
-  #   tenant: ${secret:MS_TENANT}
-  #   client_id: ${secret:MS_CLIENT_ID}
-  #   client_secret: ${secret:MS_CLIENT_SECRET}
-  #   redirect_uri: ${secret:MS_REDIRECT_URI}
+  # and which columns to read are chosen in the dashboard. Needs the app credentials in .env (see .env.example).
+  - id: excel_specs
+    type: excel
+    tenant: ${secret:MS_TENANT}
+    client_id: ${secret:MS_CLIENT_ID}
+    client_secret: ${secret:MS_CLIENT_SECRET}
+    redirect_uri: ${secret:MS_REDIRECT_URI}
