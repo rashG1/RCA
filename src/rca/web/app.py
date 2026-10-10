@@ -10,7 +10,7 @@ import secrets
 from collections.abc import AsyncIterator, Awaitable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
@@ -29,6 +29,7 @@ from rca.web.schemas import (
     Source,
     SpecRowOut,
     Workbook,
+    WorkbookChoices,
 )
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -149,14 +150,20 @@ def create_app(runtime: Runtime | None = None, static_dir: Path = STATIC_DIR) ->
         return {"url": url}
 
     @app.get("/api/excel/{source_id}/workbooks")
-    async def list_workbooks(request: Request, source_id: str, q: str = ".xlsx") -> list[Workbook]:
-        items = await _excel_call(excel_source(request, source_id).graph.search_workbooks(q))
-        return [Workbook.from_item(item) for item in items]
+    async def list_workbooks(request: Request, source_id: str, q: str = "") -> WorkbookChoices:
+        """Workbooks from both storages. `onedrive_error` explains an empty OneDrive half, if it failed."""
+        refs, failure = await excel_source(request, source_id).available_workbooks(q)
+        return WorkbookChoices(workbooks=[Workbook.from_ref(ref) for ref in refs], onedrive_error=failure)
 
     @app.post("/api/excel/{source_id}/workbook")
-    async def choose_workbook(request: Request, source_id: str, item_id: Annotated[str, Query()]) -> list[ExcelLayout]:
+    async def choose_workbook(
+        request: Request,
+        source_id: str,
+        item_id: Annotated[str, Query()],
+        storage: Annotated[Literal["onedrive", "local"], Query()] = "onedrive",
+    ) -> list[ExcelLayout]:
         """Remember the workbook and discover its sheet layouts in one step."""
-        layouts = await _excel_call(excel_source(request, source_id).pick_workbook(item_id))
+        layouts = await _excel_call(excel_source(request, source_id).pick_workbook(item_id, storage))
         return [ExcelLayout.from_layout(layout) for layout in layouts]
 
     @app.post("/api/excel/{source_id}/discover")

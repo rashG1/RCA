@@ -15,8 +15,9 @@ import asyncpg
 import httpx
 
 from rca.config import ExcelSourceConfig
-from rca.sources.excel.graph import DriveItem, Graph, GraphError
+from rca.sources.excel.graph import Graph, GraphError
 from rca.sources.excel.sheets import Layout, group_by_layout, row_to_markdown
+from rca.sources.excel.workbooks import Workbook, WorkbookRef, local_workbooks, make_workbook
 
 
 @dataclass(frozen=True)
@@ -34,15 +35,18 @@ class SpecRow:
 @dataclass(frozen=True)
 class ExcelStatus:
     source_id: str
-    account: str | None  # None until someone signs in
-    workbook: DriveItem | None  # None until a workbook is picked
+    account: str | None  # None until someone signs in to OneDrive
+    workbook: WorkbookRef | None  # None until a workbook is picked
     layouts: list[Layout]
+    onedrive_available: bool = False  # the Graph app credentials are configured
+    local_dir: str | None = None  # the folder local workbooks are read from, if one is configured
 
     @property
     def state(self) -> str:
-        if self.account is None:
-            return "not connected"
         if self.workbook is None:
+            # A local workbook needs no sign-in, so only say "not connected" when OneDrive is the only way in.
+            if self.account is None and self.local_dir is None:
+                return "not connected"
             return "no workbook"
         if not any(layout.configured for layout in self.layouts):
             return "needs columns"
@@ -62,7 +66,7 @@ class ExcelSource:
         self._pool = pool
         self.graph = Graph(config, pool, transport=transport)
         self._index: dict[str, tuple[str, int, str]] = {}  # test id -> (sheet, row, layout signature)
-        self._index_key: tuple[str, datetime | None] | None = None  # the workbook version the map was built from
+        self._index_key: str | None = None  # the workbook version the map was built from
 
     async def aclose(self) -> None:
         await self.graph.aclose()
@@ -71,47 +75,74 @@ class ExcelSource:
 
     async def status(self) -> ExcelStatus:
         account, workbook, layouts = await asyncio.gather(self.graph.account(), self.workbook(), self.layouts())
-        return ExcelStatus(self.source_id, account, workbook, layouts)
+        return ExcelStatus(
+            source_id=self.source_id,
+            account=account,
+            workbook=workbook,
+            layouts=layouts,
+            onedrive_available=self._config.client_id is not None,
+            local_dir=str(self._config.local_dir) if self._config.local_dir else None,
+        )
 
-    async def workbook(self) -> DriveItem | None:
+    def local_workbooks(self) -> list[WorkbookRef]:
+        """The spreadsheets in the configured local folder, if there is one."""
+        return local_workbooks(self._config)
+
+    async def available_workbooks(self, query: str = "") -> tuple[list[WorkbookRef], str | None]:
+        """Every workbook the user can pick, from both storages, and why OneDrive is missing if it is.
+
+        A OneDrive failure (not signed in, token spent, Graph down) doesn't hide the local files: the dashboard
+        lists what it can and shows the reason alongside.
+        """
+        refs = [ref for ref in self.local_workbooks() if query.lower() in ref.name.lower()]
+        if self._config.client_id is None:
+            return refs, None  # OneDrive isn't configured for this source at all
+        try:
+            online = await self.graph.search_workbooks(query)
+        except GraphError as failure:
+            return refs, str(failure)
+        refs += [WorkbookRef("onedrive", item.item_id, item.name, item.web_url, item.last_modified) for item in online]
+        return refs, None
+
+    async def workbook(self) -> WorkbookRef | None:
         row = await self._pool.fetchrow(
-            "SELECT item_id, name, web_url, last_modified FROM excel_workbooks WHERE source_id = $1", self.source_id
+            "SELECT storage, item_id, name, web_url, last_modified FROM excel_workbooks WHERE source_id = $1",
+            self.source_id,
         )
         if row is None:
             return None
-        return DriveItem(row["item_id"], row["name"], row["web_url"], row["last_modified"])
+        return WorkbookRef(row["storage"], row["item_id"], row["name"], row["web_url"], row["last_modified"])
 
-    async def pick_workbook(self, item_id: str) -> list[Layout]:
-        """Remember the chosen workbook and discover its layouts in one step."""
-        item = await self.graph.item(item_id)
+    async def pick_workbook(self, item_id: str, storage: str = "onedrive") -> list[Layout]:
+        """Remember the chosen workbook, from OneDrive or the local folder, and discover its layouts."""
+        ref = await self._resolve(item_id, storage)
         await self._pool.execute(
-            "INSERT INTO excel_workbooks (source_id, item_id, name, web_url, last_modified) "
-            "VALUES ($1, $2, $3, $4, $5) ON CONFLICT (source_id) DO UPDATE SET item_id = EXCLUDED.item_id, "
-            "name = EXCLUDED.name, web_url = EXCLUDED.web_url, last_modified = EXCLUDED.last_modified, "
-            "picked_at = now()",
+            "INSERT INTO excel_workbooks (source_id, storage, item_id, name, web_url, last_modified) "
+            "VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (source_id) DO UPDATE SET storage = EXCLUDED.storage, "
+            "item_id = EXCLUDED.item_id, name = EXCLUDED.name, web_url = EXCLUDED.web_url, "
+            "last_modified = EXCLUDED.last_modified, picked_at = now()",
             self.source_id,
-            item.item_id,
-            item.name,
-            item.web_url,
-            item.last_modified,
+            ref.storage,
+            ref.item_id,
+            ref.name,
+            ref.url,
+            ref.last_modified,
         )
         return await self.discover()
 
+    async def _resolve(self, item_id: str, storage: str) -> WorkbookRef:
+        if storage == "local":
+            found = next((ref for ref in self.local_workbooks() if ref.item_id == item_id), None)
+            if found is None:
+                raise GraphError(f"{item_id!r} isn't a spreadsheet in this source's local folder.")
+            return found
+        item = await self.graph.item(item_id)
+        return WorkbookRef("onedrive", item.item_id, item.name, item.web_url, item.last_modified)
+
     async def discover(self) -> list[Layout]:
         """Read every sheet's header row, group the sheets by layout, and keep any choices already made."""
-        item = await self._require_workbook()
-        listing = await self.graph.get(self._api.worksheets, item_id=item.item_id)
-        sheets = [sheet["name"] for sheet in listing["value"]]
-        header_row = self._config.header_row
-        addresses = [
-            self._api.range.format(item_id=item.item_id, sheet=sheet, address=f"A{header_row}:ZZ{header_row}")
-            for sheet in sheets
-        ]
-        responses = await self.graph.batch(addresses)
-        headers = {
-            sheet: [str(cell) for cell in (response.get("values") or [[]])[0]]
-            for sheet, response in zip(sheets, responses, strict=True)
-        }
+        workbook = await self._open()
+        headers = await workbook.read_header_rows(await workbook.sheet_names(), self._config.header_row)
         layouts = group_by_layout(headers)
         await self._save_discovered(layouts)
         self._index_key = None  # sheets or columns may have moved
@@ -161,30 +192,27 @@ class ExcelSource:
 
     async def lookup(self, test_ids: list[str]) -> list[SpecRow]:
         """The spec rows for these test ids. Reads only the matching rows, batched."""
-        item = await self._require_workbook()
+        ref = await self._require_workbook()
+        workbook = await self._open()
         layouts = {layout.signature: layout for layout in await self.layouts() if layout.configured}
         if not layouts:
             return []
-        index = await self._id_index(item, layouts)
+        index = await self._id_index(workbook, layouts)
         wanted = [(test_id, *index[test_id]) for test_id in dict.fromkeys(test_ids) if test_id in index]
         if not wanted:
             return []
-        addresses = [
-            self._api.range.format(item_id=item.item_id, sheet=sheet, address=layouts[signature].row_range(row))
-            for _, sheet, row, signature in wanted
-        ]
-        responses = await self.graph.batch(addresses)
+        widest = max(len(layouts[signature].headers) for _, _, _, signature in wanted)
+        values_per_row = await workbook.read_rows([(sheet, row) for _, sheet, row, _ in wanted], widest)
         checked_at = datetime.now(tz=UTC)
         rows: list[SpecRow] = []
-        for (test_id, sheet, row, signature), response in zip(wanted, responses, strict=True):
-            values = [str(cell) for cell in (response.get("values") or [[]])[0]]
+        for (test_id, sheet, row, signature), values in zip(wanted, values_per_row, strict=True):
             rows.append(
                 SpecRow(
                     test_id=test_id,
                     sheet=sheet,
                     row=row,
                     markdown=row_to_markdown(layouts[signature], values),
-                    url=item.web_url,
+                    url=ref.url,
                     checked_at=checked_at,
                 )
             )
@@ -192,40 +220,36 @@ class ExcelSource:
 
     # --- Plumbing ---
 
-    @property
-    def _api(self):  # noqa: ANN202 - the GraphApi model from rca.yaml
-        return self._config.api
-
-    async def _require_workbook(self) -> DriveItem:
-        workbook = await self.workbook()
-        if workbook is None:
+    async def _require_workbook(self) -> WorkbookRef:
+        ref = await self.workbook()
+        if ref is None:
             raise GraphError(f"No workbook chosen for {self.source_id!r} yet. Pick one in the dashboard.")
-        return workbook
+        return ref
 
-    async def _id_index(self, item: DriveItem, layouts: dict[str, Layout]) -> dict[str, tuple[str, int, str]]:
-        """test id -> (sheet, row, layout). Cached until Microsoft reports the workbook changed."""
-        current = await self.graph.item(item.item_id)
-        key = (current.item_id, current.last_modified)
-        if self._index_key == key:
+    async def _open(self) -> Workbook:
+        """A reader for the chosen workbook, whichever storage it lives in."""
+        return make_workbook(self._config, self.graph, await self._require_workbook())
+
+    async def _id_index(self, workbook: Workbook, layouts: dict[str, Layout]) -> dict[str, tuple[str, int, str]]:
+        """test id -> (sheet, row, layout). Cached until the workbook itself reports a change."""
+        version = await workbook.version()
+        if self._index_key == version:
             return self._index
         first = self._config.header_row + 1
         last = self._config.header_row + self._config.max_rows
         targets = [(layout, sheet) for layout in layouts.values() for sheet in layout.sheets]
-        addresses = [
-            self._api.range.format(item_id=item.item_id, sheet=sheet, address=layout.id_column_range(first, last))
-            for layout, sheet in targets
-        ]
-        responses = await self.graph.batch(addresses)
+        columns = await workbook.read_columns(
+            [(sheet, layout.column_index(layout.id_column or layout.headers[0])) for layout, sheet in targets],
+            first,
+            last,
+        )
         index: dict[str, tuple[str, int, str]] = {}
-        for (layout, sheet), response in zip(targets, responses, strict=True):
-            for offset, cells in enumerate(response.get("values") or []):
-                test_id = str(cells[0] if cells else "").strip()
+        for (layout, sheet), values in zip(targets, columns, strict=True):
+            for offset, value in enumerate(values):
+                test_id = value.strip()
                 if test_id and test_id not in index:  # first sheet wins, so a duplicate id can't shadow another
                     index[test_id] = (sheet, first + offset, layout.signature)
-        self._index, self._index_key = index, key
-        await self._pool.execute(
-            "UPDATE excel_workbooks SET last_modified = $2 WHERE source_id = $1", self.source_id, current.last_modified
-        )
+        self._index, self._index_key = index, version
         return index
 
     async def _save_discovered(self, layouts: list[Layout]) -> None:

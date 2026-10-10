@@ -9,8 +9,8 @@ from pydantic import BaseModel
 
 from rca.index.search import SearchHit
 from rca.sources.excel import ExcelStatus, SpecRow
-from rca.sources.excel.graph import DriveItem
 from rca.sources.excel.sheets import Layout
+from rca.sources.excel.workbooks import WorkbookRef
 from rca.status import SourceStatus
 
 
@@ -126,14 +126,28 @@ class ExcelLayout(BaseModel):
 
 
 class Workbook(BaseModel):
-    item_id: str
+    storage: Literal["onedrive", "local"]
+    item_id: str  # the Graph item id, or the file name inside the source's local folder
     name: str
     web_url: str
     last_modified: datetime | None
 
     @classmethod
-    def from_item(cls, item: DriveItem) -> Workbook:
-        return cls(item_id=item.item_id, name=item.name, web_url=item.web_url, last_modified=item.last_modified)
+    def from_ref(cls, ref: WorkbookRef) -> Workbook:
+        return cls(
+            storage=ref.storage,
+            item_id=ref.item_id,
+            name=ref.name,
+            web_url=ref.url,
+            last_modified=ref.last_modified,
+        )
+
+
+class WorkbookChoices(BaseModel):
+    """What the dashboard offers in the picker, plus why OneDrive is missing from it if it failed."""
+
+    workbooks: list[Workbook]
+    onedrive_error: str | None
 
 
 class ExcelSourceState(BaseModel):
@@ -142,6 +156,8 @@ class ExcelSourceState(BaseModel):
     account: str | None
     workbook: Workbook | None
     layouts: list[ExcelLayout]
+    onedrive_available: bool  # whether OneDrive is an option for this source
+    local_dir: str | None  # the folder local workbooks are read from, if one is configured
 
     @classmethod
     def from_status(cls, status: ExcelStatus) -> ExcelSourceState:
@@ -149,8 +165,10 @@ class ExcelSourceState(BaseModel):
             id=status.source_id,
             state=status.state,  # type: ignore[arg-type]
             account=status.account,
-            workbook=Workbook.from_item(status.workbook) if status.workbook else None,
+            workbook=Workbook.from_ref(status.workbook) if status.workbook else None,
             layouts=[ExcelLayout.from_layout(layout) for layout in status.layouts],
+            onedrive_available=status.onedrive_available,
+            local_dir=status.local_dir,
         )
 
 
