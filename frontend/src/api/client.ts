@@ -1,4 +1,13 @@
-import type { ExcelLayout, ExcelSourceState, SearchResults, Source, SpecRow, Workbook } from './types'
+import type {
+  ExcelLayout,
+  ExcelSourceState,
+  FailureEvidence,
+  SearchResults,
+  Source,
+  SpecRow,
+  WorkbookChoices,
+  WorkbookStorage,
+} from './types'
 
 export function getSources(): Promise<Source[]> {
   return request('/api/sources')
@@ -44,13 +53,18 @@ export function getSignInUrl(sourceId: string): Promise<{ url: string }> {
   return request(`/api/excel/${sourceId}/sign-in`)
 }
 
-export function getWorkbooks(sourceId: string): Promise<Workbook[]> {
+export function getWorkbooks(sourceId: string): Promise<WorkbookChoices> {
   return request(`/api/excel/${sourceId}/workbooks`)
 }
 
 /** Remember the chosen workbook and discover its sheet layouts in one step. */
-export function chooseWorkbook(sourceId: string, itemId: string): Promise<ExcelLayout[]> {
-  return request(`/api/excel/${sourceId}/workbook?${new URLSearchParams({ item_id: itemId })}`, { method: 'POST' })
+export function chooseWorkbook(
+  sourceId: string,
+  itemId: string,
+  storage: WorkbookStorage,
+): Promise<ExcelLayout[]> {
+  const params = new URLSearchParams({ item_id: itemId, storage })
+  return request(`/api/excel/${sourceId}/workbook?${params}`, { method: 'POST' })
 }
 
 export function saveColumns(
@@ -68,4 +82,13 @@ export function saveColumns(
 
 export function lookupSpecs(sourceId: string, testIds: string[]): Promise<SpecRow[]> {
   return request(`/api/excel/${sourceId}/lookup?${new URLSearchParams({ ids: testIds.join(',') })}`)
+}
+
+/** The deterministic evidence for a pasted test failure: its spec row and the product docs it depends on. */
+export function gatherEvidence(text: string, limit = 5): Promise<FailureEvidence> {
+  return request('/api/failures/evidence', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, limit }),
+  })
 }
