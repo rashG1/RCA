@@ -29,12 +29,15 @@ function source(overrides: Partial<ExcelSourceState> = {}): ExcelSourceState {
     state: 'needs columns',
     account: 'Rashmika Rathnayaka',
     workbook: {
+      storage: 'onedrive' as const,
       item_id: '01ITEM',
       name: 'E2E Test Specs.xlsx',
       web_url: 'https://example-my.sharepoint.com/specs.xlsx',
       last_modified: new Date().toISOString(),
     },
     layouts: [ADMIN_LAYOUT, SPEC_LAYOUT],
+    onedrive_available: true,
+    local_dir: null,
     ...overrides,
   }
 }
@@ -51,7 +54,14 @@ describe('ExcelPanel', () => {
   it('lists Excel files to pick from once connected', async () => {
     mockFetch(
       { body: [source({ state: 'no workbook', workbook: null, layouts: [] })] },
-      { body: [{ item_id: '01ITEM', name: 'E2E Test Specs.xlsx', web_url: '#', last_modified: null }] },
+      {
+        body: {
+          workbooks: [
+            { storage: 'onedrive', item_id: '01ITEM', name: 'E2E Test Specs.xlsx', web_url: '#', last_modified: null },
+          ],
+          onedrive_error: null,
+        },
+      },
     )
     render(<ExcelPanel />)
 
@@ -162,5 +172,61 @@ describe('ExcelPanel sign-in outcome', () => {
     mockFetch({ body: [source({ state: 'no workbook', workbook: null, layouts: [] })] })
     render(<ExcelPanel />)
     expect(await screen.findByText('Microsoft account connected.')).toBeInTheDocument()
+  })
+})
+
+describe('ExcelPanel workbook picker', () => {
+  const needsWorkbook = (extra = {}) =>
+    source({ state: 'no workbook', workbook: null, layouts: [], ...extra })
+
+  const bothPlaces = {
+    workbooks: [
+      { storage: 'local' as const, item_id: 'specs.xlsx', name: 'specs.xlsx', web_url: '#', last_modified: null },
+      { storage: 'onedrive' as const, item_id: '01ITEM', name: 'Cloud.xlsx', web_url: '#', last_modified: null },
+    ],
+    onedrive_error: null,
+  }
+
+  it('offers OneDrive and local files in one list', async () => {
+    mockFetch({ body: [needsWorkbook({ local_dir: '/srv/specs' })] }, { body: bothPlaces })
+    render(<ExcelPanel />)
+
+    expect(await screen.findByText('specs.xlsx')).toBeInTheDocument()
+    expect(screen.getByText('Cloud.xlsx')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Local folder \(\/srv\/specs\)/ })).toBeInTheDocument()
+  })
+
+  it('can show one place at a time', async () => {
+    mockFetch({ body: [needsWorkbook({ local_dir: '/srv/specs' })] }, { body: bothPlaces })
+    render(<ExcelPanel />)
+
+    await userEvent.click(await screen.findByRole('radio', { name: /Local folder/ }))
+    expect(screen.getByText('specs.xlsx')).toBeInTheDocument()
+    expect(screen.queryByText('Cloud.xlsx')).not.toBeInTheDocument()
+  })
+
+  it('sends the storage along when a workbook is chosen', async () => {
+    const fetchMock = mockFetch(
+      { body: [needsWorkbook({ local_dir: '/srv/specs' })] },
+      { body: bothPlaces },
+      { body: [] },
+      { body: [needsWorkbook()] },
+    )
+    render(<ExcelPanel />)
+
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Use' }))[0])
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4))
+    expect(fetchMock.mock.calls[2][0]).toBe('/api/excel/excel_specs/workbook?item_id=specs.xlsx&storage=local')
+  })
+
+  it('keeps listing local files when OneDrive is unavailable', async () => {
+    mockFetch(
+      { body: [needsWorkbook({ local_dir: '/srv/specs' })] },
+      { body: { workbooks: [bothPlaces.workbooks[0]], onedrive_error: 'Microsoft Graph is unreachable' } },
+    )
+    render(<ExcelPanel />)
+
+    expect(await screen.findByText('specs.xlsx')).toBeInTheDocument()
+    expect(screen.getByText(/Microsoft Graph is unreachable/)).toBeInTheDocument()
   })
 })
