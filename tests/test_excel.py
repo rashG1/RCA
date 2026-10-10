@@ -2,37 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-
 import asyncpg
-import httpx
 import pytest
 
-from rca.config import ExcelSourceConfig
 from rca.sources.excel import ExcelSource, GraphError
 from rca.sources.excel.sheets import column_letter, group_by_layout, row_to_markdown, signature_of
 from tests.excel_fakes import FakeGraph
 
 SPEC_COLUMNS = ["Test ID", "Scenario", "Steps"]
-
-
-@pytest.fixture
-def graph() -> FakeGraph:
-    return FakeGraph.with_two_layouts()
-
-
-@pytest.fixture
-def excel_config() -> ExcelSourceConfig:
-    return ExcelSourceConfig.model_validate(
-        {"id": "excel_specs", "type": "excel", "client_id": "app-id", "client_secret": "app-secret", "max_rows": 50}
-    )
-
-
-@pytest.fixture
-async def excel(excel_config: ExcelSourceConfig, graph: FakeGraph, pool: asyncpg.Pool) -> AsyncIterator[ExcelSource]:
-    source = ExcelSource(excel_config, pool, transport=httpx.MockTransport(graph.handle))
-    yield source
-    await source.aclose()
 
 
 async def connected(excel: ExcelSource) -> ExcelSource:

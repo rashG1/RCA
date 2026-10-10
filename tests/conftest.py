@@ -10,10 +10,12 @@ import asyncpg
 import httpx
 import pytest
 
-from rca.config import ConfluenceSourceConfig, Settings
+from rca.config import ConfluenceSourceConfig, ExcelSourceConfig, Settings
 from rca.connectors.confluence import ConfluenceConnector
 from rca.db import migrate
 from rca.runtime import Runtime
+from rca.sources.excel import ExcelSource
+from tests.excel_fakes import FakeGraph
 from tests.fakes import FakeConfluence, FakeEmbedder
 
 ADMIN_URL = os.environ.get("RCA_TEST_ADMIN_URL", "postgresql://rca:rca@127.0.0.1:15432/rca")
@@ -93,3 +95,22 @@ def runtime(
 ) -> Runtime:
     settings = Settings(project="test", database_url=database_url, sources=[source_config])
     return Runtime(settings, pool, embedder, {"specs": connector})
+
+
+@pytest.fixture
+def graph() -> FakeGraph:
+    return FakeGraph.with_two_layouts()
+
+
+@pytest.fixture
+def excel_config() -> ExcelSourceConfig:
+    return ExcelSourceConfig.model_validate(
+        {"id": "excel_specs", "type": "excel", "client_id": "app-id", "client_secret": "app-secret", "max_rows": 50}
+    )
+
+
+@pytest.fixture
+async def excel(excel_config: ExcelSourceConfig, graph: FakeGraph, pool: asyncpg.Pool) -> AsyncIterator[ExcelSource]:
+    source = ExcelSource(excel_config, pool, transport=httpx.MockTransport(graph.handle))
+    yield source
+    await source.aclose()
