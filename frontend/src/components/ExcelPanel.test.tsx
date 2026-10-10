@@ -146,3 +146,21 @@ describe('ExcelPanel', () => {
   })
 })
 
+
+describe('ExcelPanel sign-in outcome', () => {
+  it('shows why sign-in failed, from the callback redirect', async () => {
+    window.history.replaceState({}, '', '/?excel_error=The%20userAudience%20should%20be%20configured%20with%20All')
+    mockFetch({ body: [source({ state: 'not connected', account: null, workbook: null, layouts: [] })] })
+    render(<ExcelPanel />)
+
+    expect(await screen.findByText(/userAudience should be configured with All/)).toBeInTheDocument()
+    expect(window.location.search).toBe('') // the address bar is tidied up
+  })
+
+  it('confirms a successful connection', async () => {
+    window.history.replaceState({}, '', '/?excel=connected')
+    mockFetch({ body: [source({ state: 'no workbook', workbook: null, layouts: [] })] })
+    render(<ExcelPanel />)
+    expect(await screen.findByText('Microsoft account connected.')).toBeInTheDocument()
+  })
+})

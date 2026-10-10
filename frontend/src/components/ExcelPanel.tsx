@@ -16,6 +16,8 @@ import { LayoutCard } from './LayoutCard'
 export function ExcelPanel() {
   const [sources, setSources] = useState<ExcelSourceState[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // The sign-in callback redirects back here with the outcome in the URL, so show it rather than failing silently.
+  const [signIn, setSignIn] = useState(() => readSignInOutcome())
 
   const load = useCallback(async () => {
     try {
@@ -35,6 +37,11 @@ export function ExcelPanel() {
   if (sources.length === 0) return <p className="muted">No excel sources in rca.yaml.</p>
   return (
     <>
+      {signIn && (
+        <p className={`message ${signIn.ok ? 'ok' : 'error'}`}>
+          {signIn.text} <button onClick={() => setSignIn(null)}>Dismiss</button>
+        </p>
+      )}
       {sources.map((source) => (
         <ExcelSourceCard key={source.id} source={source} onChange={load} />
       ))}
@@ -205,4 +212,16 @@ function LookupPreview({ sourceId }: { sourceId: string }) {
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** Read `?excel=connected` or `?excel_error=…` left by the sign-in callback, then clean up the address bar. */
+function readSignInOutcome(): { ok: boolean; text: string } | null {
+  const params = new URLSearchParams(window.location.search)
+  const failure = params.get('excel_error')
+  const connected = params.get('excel')
+  if (!failure && !connected) return null
+  window.history.replaceState({}, '', window.location.pathname)
+  return failure
+    ? { ok: false, text: `Microsoft sign-in failed: ${failure}` }
+    : { ok: true, text: 'Microsoft account connected.' }
 }

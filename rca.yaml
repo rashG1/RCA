@@ -28,5 +28,7 @@ sources:
     type: excel
     tenant: ${secret:MS_TENANT}
     client_id: ${secret:MS_CLIENT_ID}
-    client_secret: ${secret:MS_CLIENT_SECRET}
     redirect_uri: ${secret:MS_REDIRECT_URI}
+    # No client_secret: the app is registered as a public client (Azure's "Mobile and desktop applications"
+    # platform, the only one allowing an http loopback redirect), and a public client must not send one.
+    # Add `client_secret: ${secret:MS_CLIENT_SECRET}` only if you re-register it on the "Web" platform.
