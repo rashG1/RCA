@@ -64,3 +64,40 @@ export interface SearchResults {
   fresh: boolean
   hits: SearchHit[]
 }
+
+// --- Excel test specs, read live from Microsoft Graph ---
+
+export type ExcelState = 'not connected' | 'no workbook' | 'needs columns' | 'ready'
+
+export interface ExcelLayout {
+  signature: string
+  sheets: string[] // every sheet sharing this column layout
+  headers: string[]
+  selected: string[]
+  id_column: string | null
+  configured: boolean
+}
+
+export interface Workbook {
+  item_id: string
+  name: string
+  web_url: string
+  last_modified: string | null
+}
+
+export interface ExcelSourceState {
+  id: string
+  state: ExcelState
+  account: string | null
+  workbook: Workbook | null
+  layouts: ExcelLayout[]
+}
+
+export interface SpecRow {
+  test_id: string
+  sheet: string
+  row: number
+  markdown: string
+  url: string
+  checked_at: string
+}
