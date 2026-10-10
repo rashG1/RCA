@@ -105,7 +105,8 @@ def graph() -> FakeGraph:
 @pytest.fixture
 def excel_config() -> ExcelSourceConfig:
     return ExcelSourceConfig.model_validate(
-        {"id": "excel_specs", "type": "excel", "client_id": "app-id", "client_secret": "app-secret", "max_rows": 50}
+        # No client_secret: a public client proving itself with PKCE, as Azure's loopback-http platform requires.
+        {"id": "excel_specs", "type": "excel", "client_id": "app-id", "max_rows": 50}
     )
 
 

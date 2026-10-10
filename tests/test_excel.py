@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncpg
+import httpx
 import pytest
+from pydantic import SecretStr
 
+from rca.config import ExcelSourceConfig
 from rca.sources.excel import ExcelSource, GraphError
 from rca.sources.excel.sheets import column_letter, group_by_layout, row_to_markdown, signature_of
 from tests.excel_fakes import FakeGraph
@@ -12,9 +15,15 @@ from tests.excel_fakes import FakeGraph
 SPEC_COLUMNS = ["Test ID", "Scenario", "Steps"]
 
 
+async def connect_account(excel: ExcelSource) -> str:
+    """Sign in the way the dashboard does: get the URL (and its PKCE verifier), then redeem the code."""
+    _, verifier = excel.graph.authorize_url("state-123")
+    return await excel.graph.connect("auth-code", verifier)
+
+
 async def connected(excel: ExcelSource) -> ExcelSource:
     """An account signed in and a workbook picked, as the dashboard would leave it."""
-    await excel.graph.connect("auth-code")
+    await connect_account(excel)
     await excel.pick_workbook(FakeGraph.item_id)
     return excel
 
@@ -64,7 +73,7 @@ def test_a_row_becomes_readable_markdown() -> None:
 
 async def test_connecting_stores_the_account_and_a_refresh_token(excel: ExcelSource, pool: asyncpg.Pool) -> None:
     assert await excel.graph.account() is None
-    label = await excel.graph.connect("auth-code")
+    label = await connect_account(excel)
     assert label == FakeGraph.account
     row = await pool.fetchrow(
         "SELECT refresh_token, account_label FROM ms_credentials WHERE source_id = $1", "excel_specs"
@@ -73,7 +82,9 @@ async def test_connecting_stores_the_account_and_a_refresh_token(excel: ExcelSou
 
 
 async def test_the_authorize_url_asks_for_offline_access(excel: ExcelSource) -> None:
-    url = excel.graph.authorize_url("state-123")
+    url, verifier = excel.graph.authorize_url("state-123")
+    assert len(verifier) >= 43  # PKCE needs at least 43 characters
+    assert "code_challenge_method=S256" in url
     assert url.startswith("https://login.microsoftonline.com/common/oauth2/v2.0/authorize?")
     assert "offline_access" in url and "state=state-123" in url and "response_type=code" in url
 
@@ -87,6 +98,27 @@ async def test_an_expired_sign_in_asks_the_user_to_reconnect(excel: ExcelSource,
     assert error.value.reconnect is True
 
 
+async def test_a_public_client_proves_itself_with_pkce_not_a_secret(excel: ExcelSource, graph: FakeGraph) -> None:
+    """Our app is registered as a public client (the only platform allowing an http loopback redirect)."""
+    await connect_account(excel)
+    form = graph.token_forms[0]
+    assert "client_secret" not in form
+    assert form["code_verifier"] and form["grant_type"] == "authorization_code"
+
+
+async def test_a_confidential_client_still_sends_its_secret(
+    excel_config: ExcelSourceConfig, graph: FakeGraph, pool: asyncpg.Pool
+) -> None:
+    """An app registered on Azure's Web platform has a secret, and it is used when configured."""
+    with_secret = excel_config.model_copy(update={"client_secret": SecretStr("app-secret")})
+    source = ExcelSource(with_secret, pool, transport=httpx.MockTransport(graph.handle))
+    try:
+        await connect_account(source)
+    finally:
+        await source.aclose()
+    assert graph.token_forms[0]["client_secret"] == "app-secret"
+
+
 async def test_using_the_source_before_connecting_says_so(excel: ExcelSource) -> None:
     with pytest.raises(GraphError, match="No Microsoft account is connected"):
         await excel.graph.search_workbooks()
@@ -96,13 +128,13 @@ async def test_using_the_source_before_connecting_says_so(excel: ExcelSource) ->
 
 
 async def test_the_workbook_picker_lists_excel_files(excel: ExcelSource) -> None:
-    await excel.graph.connect("auth-code")
+    await connect_account(excel)
     items = await excel.graph.search_workbooks()
     assert [item.name for item in items] == ["E2E Test Specs.xlsx"]
 
 
 async def test_the_picker_still_works_when_shared_files_are_unavailable(excel: ExcelSource, graph: FakeGraph) -> None:
-    await excel.graph.connect("auth-code")
+    await connect_account(excel)
     graph.shared_fails = True
     assert len(await excel.graph.search_workbooks()) == 1
 
@@ -117,7 +149,7 @@ async def test_picking_a_workbook_groups_29_sheets_into_2_layouts(excel: ExcelSo
 
 
 async def test_discovery_reads_headers_in_two_batched_calls(excel: ExcelSource, graph: FakeGraph) -> None:
-    await excel.graph.connect("auth-code")
+    await connect_account(excel)
     graph.requests.clear()
     await excel.pick_workbook(FakeGraph.item_id)
     batches = [request for request in graph.requests if request.startswith("POST")]
@@ -157,7 +189,7 @@ async def test_the_id_column_must_be_selected(excel: ExcelSource) -> None:
 
 async def test_status_walks_through_each_step(excel: ExcelSource) -> None:
     assert (await excel.status()).state == "not connected"
-    await excel.graph.connect("auth-code")
+    await connect_account(excel)
     assert (await excel.status()).state == "no workbook"
     await excel.pick_workbook(FakeGraph.item_id)
     assert (await excel.status()).state == "needs columns"
@@ -209,6 +241,6 @@ async def test_editing_the_workbook_rebuilds_the_id_map(excel: ExcelSource, grap
 
 
 async def test_lookup_before_a_workbook_is_picked_says_so(excel: ExcelSource) -> None:
-    await excel.graph.connect("auth-code")
+    await connect_account(excel)
     with pytest.raises(GraphError, match="No workbook chosen"):
         await excel.lookup(["E2E-FRB-04"])

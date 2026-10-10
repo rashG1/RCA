@@ -38,6 +38,7 @@ class FakeGraph:
         self.sheets: dict[str, FakeSheet] = {}
         self.last_modified = datetime(2026, 10, 10, 9, 0, tzinfo=UTC)
         self.requests: list[str] = []  # "GET /path" or "POST /$batch(n)" per round trip
+        self.token_forms: list[dict[str, str]] = []  # every form posted to the token endpoint
         self.refresh_fails = False  # the stored sign-in is spent: only a fresh sign-in helps
         self.offline = False
         self.shared_fails = False  # sharedWithMe unavailable, own drive still fine
@@ -90,6 +91,7 @@ class FakeGraph:
 
     def _token(self, request: httpx.Request) -> httpx.Response:
         form = dict(pair.split("=", 1) for pair in request.content.decode().split("&"))
+        self.token_forms.append(form)
         if form.get("grant_type") == "refresh_token" and self.refresh_fails:
             return httpx.Response(400, json={"error_description": "AADSTS70008: refresh token expired"})
         body: dict[str, Any] = {"access_token": "fake-access-token", "expires_in": 3600}
