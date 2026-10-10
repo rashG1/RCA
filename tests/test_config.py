@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from rca.config import ConfigError, load_settings
+from rca.config import ConfigError, ConfluenceSourceConfig, load_settings
 
 CONFIG = """
 project: test
@@ -36,7 +36,7 @@ def write_config(tmp_path: Path, text: str) -> Path:
 def test_secrets_come_from_the_environment(tmp_path: Path, secrets: None) -> None:
     settings = load_settings(write_config(tmp_path, CONFIG))
     assert settings.database_url == "postgresql://example/rca"
-    assert settings.source("specs").token.get_secret_value() == "secret-token"
+    assert settings.source("specs", ConfluenceSourceConfig).token.get_secret_value() == "secret-token"
 
 
 def test_a_missing_secret_is_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -47,13 +47,13 @@ def test_a_missing_secret_is_named(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 
 
 def test_confluence_api_endpoints_default_to_v2(tmp_path: Path, secrets: None) -> None:
-    api = load_settings(write_config(tmp_path, CONFIG)).source("specs").api
+    api = load_settings(write_config(tmp_path, CONFIG)).source("specs", ConfluenceSourceConfig).api
     assert api.spaces == "/api/v2/spaces"
     assert api.page == "/api/v2/pages/{page_id}"
 
 
 def test_confluence_api_endpoints_can_be_changed_in_rca_yaml(tmp_path: Path, secrets: None) -> None:
     config = CONFIG + "    api:\n      page: /api/v3/pages/{page_id}\n"
-    api = load_settings(write_config(tmp_path, config)).source("specs").api
+    api = load_settings(write_config(tmp_path, config)).source("specs", ConfluenceSourceConfig).api
     assert api.page == "/api/v3/pages/{page_id}"
     assert api.spaces == "/api/v2/spaces"  # endpoints not listed keep their default

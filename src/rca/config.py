@@ -5,13 +5,14 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal, TypeVar
 
 import yaml
 from dotenv import find_dotenv, load_dotenv
 from pydantic import BaseModel, Field, SecretStr
 
 _SECRET = re.compile(r"\$\{secret:([A-Za-z0-9_]+)\}")
+_S = TypeVar("_S", bound=BaseModel)
 
 
 class ConfigError(Exception):
@@ -48,18 +49,58 @@ class ConfluenceSourceConfig(BaseModel):
     api: ConfluenceApi = Field(default_factory=ConfluenceApi)
 
 
+class GraphApi(BaseModel):
+    """Microsoft Graph endpoints. If Microsoft moves them, change them in rca.yaml, not in code."""
+
+    authorize: str = "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize"
+    token: str = "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token"
+    base: str = "https://graph.microsoft.com/v1.0"
+    me: str = "/me"
+    search_drive: str = "/me/drive/root/search(q='{query}')"
+    shared_with_me: str = "/me/drive/sharedWithMe"
+    item: str = "/me/drive/items/{item_id}"
+    worksheets: str = "/me/drive/items/{item_id}/workbook/worksheets"
+    range: str = "/me/drive/items/{item_id}/workbook/worksheets/{sheet}/range(address='{address}')"
+    batch: str = "/$batch"
+
+
+class ExcelSourceConfig(BaseModel):
+    """An Excel workbook in OneDrive/SharePoint, read live. The workbook and columns are chosen in the dashboard."""
+
+    id: str
+    type: Literal["excel"]
+    client_id: str
+    client_secret: SecretStr
+    redirect_uri: str = "http://127.0.0.1:8000/api/excel/callback"
+    tenant: str = "common"  # 'common' covers personal and work accounts; 'consumers' is personal only
+    scopes: list[str] = Field(default_factory=lambda: ["offline_access", "Files.Read.All", "User.Read"])
+    header_row: int = 1  # the row holding column names
+    max_rows: int = 5000  # how far down a sheet's id column to scan
+    api: GraphApi = Field(default_factory=GraphApi)
+
+
+SourceConfig = Annotated[ConfluenceSourceConfig | ExcelSourceConfig, Field(discriminator="type")]
+
+
 class Settings(BaseModel):
     project: str
     database_url: str
     llm: LlmConfig = Field(default_factory=LlmConfig)
-    sources: list[ConfluenceSourceConfig] = Field(default_factory=list)
+    sources: list[SourceConfig] = Field(default_factory=list)
 
-    def source(self, source_id: str) -> ConfluenceSourceConfig:
+    def source(self, source_id: str, expect: type[_S]) -> _S:
+        """The source with this id. `expect` is its config type, so callers get a typed, checked result."""
         for source in self.sources:
             if source.id == source_id:
+                if not isinstance(source, expect):
+                    raise ConfigError(f"Source {source_id!r} is a {source.type} source, not {expect.__name__}")
                 return source
         known = ", ".join(s.id for s in self.sources) or "none"
         raise ConfigError(f"No source {source_id!r} in rca.yaml (known: {known})")
+
+    def sources_of(self, expect: type[_S]) -> list[_S]:
+        """Every source of one type, in config order."""
+        return [source for source in self.sources if isinstance(source, expect)]
 
 
 def load_settings(path: Path | None = None) -> Settings:
