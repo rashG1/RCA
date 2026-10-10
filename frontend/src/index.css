@@ -95,3 +95,14 @@ th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line
   max-height: 220px;
   overflow: auto;
 }
+
+/* Column checkboxes in an Excel sheet layout: a few per row, so a 20-column sheet stays compact. */
+.columns {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.columns label { font-size: 13px; white-space: nowrap; }
