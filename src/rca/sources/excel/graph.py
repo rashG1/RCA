@@ -89,7 +89,15 @@ class Graph:
         if not refresh_token:
             raise GraphError("Microsoft didn't return a refresh token. Is the 'offline_access' scope granted?")
         self._use_token(tokens)
-        label = (await self.get(self._api.me)).get("displayName") or "Microsoft account"
+        me = await self.get(self._api.me)
+        label = next(
+            (
+                str(me.get(field) or "").strip()
+                for field in ("displayName", "userPrincipalName", "mail")
+                if str(me.get(field) or "").strip()
+            ),
+            "Microsoft account",
+        )
         await self._pool.execute(
             "INSERT INTO ms_credentials (source_id, refresh_token, account_label) VALUES ($1, $2, $3) "
             "ON CONFLICT (source_id) DO UPDATE SET refresh_token = EXCLUDED.refresh_token, "
@@ -134,26 +142,30 @@ class Graph:
                 results.append(item.get("body") or {})
         return results
 
-    async def search_workbooks(self, query: str = ".xlsx") -> list[DriveItem]:
-        """Excel files in the user's own OneDrive and shared with them, looked up at the same time."""
-        own, shared = await asyncio.gather(
-            self.get(self._api.search_drive, query=query),
+    async def search_workbooks(self, query: str = "") -> list[DriveItem]:
+        """Excel files the user can reach, newest first, optionally filtered by name.
+
+        Three listings at once rather than Graph's search: `search` runs off an index that lags behind a fresh
+        upload, so a file saved minutes ago can be missing from it. Recent covers files in any folder, children
+        covers the drive's root, and sharedWithMe covers files other people own.
+        """
+        results = await asyncio.gather(
+            self.get(self._api.recent),
+            self.get(self._api.root_children),
             self.get(self._api.shared_with_me),
             return_exceptions=True,
         )
-        items: list[DriveItem] = []
-        seen: set[str] = set()
-        for result in (own, shared):
+        items: dict[str, DriveItem] = {}
+        for result in results:
             if isinstance(result, BaseException):
-                continue  # one of the two lists being unavailable shouldn't hide the other
+                continue  # one listing being unavailable shouldn't hide the others
             for raw in result.get("value", []):
                 item = _drive_item(raw)
-                if item.name.lower().endswith((".xlsx", ".xlsm")) and item.item_id not in seen:
-                    seen.add(item.item_id)
-                    items.append(item)
-        if not items and isinstance(own, BaseException):
-            raise own
-        return items
+                if item.name.lower().endswith((".xlsx", ".xlsm")) and query.lower() in item.name.lower():
+                    items.setdefault(item.item_id, item)
+        if not items and all(isinstance(result, BaseException) for result in results):
+            raise next(result for result in results if isinstance(result, BaseException))
+        return sorted(items.values(), key=lambda item: (item.last_modified is None, item.last_modified), reverse=True)
 
     async def item(self, item_id: str) -> DriveItem:
         return _drive_item(await self.get(self._api.item, item_id=item_id))
