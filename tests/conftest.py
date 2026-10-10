@@ -42,7 +42,10 @@ def database_url() -> str:
 @pytest.fixture
 async def pool(database_url: str) -> AsyncIterator[asyncpg.Pool]:
     pool = await asyncpg.create_pool(database_url, min_size=1, max_size=5)
-    await pool.execute("TRUNCATE sources, sync_runs, documents, document_versions, chunks RESTART IDENTITY CASCADE")
+    await pool.execute(
+        "TRUNCATE sources, sync_runs, documents, document_versions, chunks, "
+        "ms_credentials, excel_workbooks, excel_layouts RESTART IDENTITY CASCADE"
+    )
     yield pool
     await pool.close()
 
