@@ -106,3 +106,32 @@ th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line
   gap: 4px 16px;
 }
 .columns label { font-size: 13px; white-space: nowrap; }
+
+/* Tabs: plain buttons that look like tabs, so no router or UI library is needed. */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 16px 0 0; }
+.tab {
+  background: none;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  padding: 6px 14px;
+  color: var(--muted);
+  margin-bottom: -1px;
+}
+.tab.current { color: var(--fg); background: var(--card); border-color: var(--line); font-weight: 600; }
+
+textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: 13px/1.5 ui-monospace, monospace;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  margin-bottom: 8px;
+  resize: vertical;
+}
+
+.idgroup { margin-right: 16px; }
+.idgroup code { margin-right: 4px; }
